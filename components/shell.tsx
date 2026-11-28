@@ -159,7 +159,7 @@ export function Sidebar({ items, staff }: { items: NavItem[]; staff: boolean }) 
         aria-label={drawer ? "Menu" : undefined}
         className={
           "flex shrink-0 flex-col border-r border-line bg-raised transition-[width,translate] duration-200 ease-out " +
-          "md:sticky md:top-[5.25rem] md:h-[calc(100dvh-5.25rem)] md:w-60 md:collapsed:w-16 " +
+          "md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:w-60 md:collapsed:w-16 " +
           "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72 " +
           (staff ? "" : "max-md:hidden ") +
           (drawer ? "" : "max-md:invisible max-md:-translate-x-full")

@@ -23,7 +23,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
       </head>
       <body className="flex min-h-full flex-col">
-        <p className="sticky top-0 z-30 flex h-7 items-center justify-center bg-old-soft px-4 text-sm text-ink">Demo: synthetic data only.</p>
         <ClerkProvider>{children}</ClerkProvider>
       </body>
     </html>

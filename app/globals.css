@@ -56,6 +56,11 @@
   --sentback-soft: light-dark(var(--gnh-danger-bg), #3d1020);
   --ok: light-dark(var(--gnh-success), #5fd3a0);
   --ok-soft: light-dark(var(--gnh-success-bg), #0f3326);
+
+  /* Clinical red for the ECG pulse motif and small live/vital accents; never for large fills or body text. */
+  --pulse: light-dark(#d62839, #ff6b78);
+  --pulse-soft: light-dark(#fdecee, #3d1218);
+  --pulse-gradient: linear-gradient(90deg, var(--ok), var(--pulse));
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -75,6 +80,8 @@
   --color-accent-strong: var(--accent-strong);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
+  --color-pulse: var(--pulse);
+  --color-pulse-soft: var(--pulse-soft);
   --color-step-done: var(--step-done);
   --color-step-current: var(--step-current);
   --color-step-todo: var(--step-todo);

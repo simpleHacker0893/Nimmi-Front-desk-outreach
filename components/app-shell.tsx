@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { getViewer } from "@/lib/access";
 import { NAV, type Role } from "@/lib/policy";
+import { NimmiLogo } from "./nimmi-logo";
 import { ROLE_LABEL } from "./role-label";
 import { MenuButton, ShellProvider, Sidebar, ThemeToggle } from "./shell";
 
@@ -12,9 +13,9 @@ export function ShellFrame({ menu, user, sidebar, children }: { menu: ReactNode;
       <a href="#main" className="sr-only z-50 rounded-md bg-accent px-4 py-2 font-bold text-accent-ink focus:not-sr-only focus:fixed focus:left-2 focus:top-2">
         Skip to content
       </a>
-      <header className="sticky top-7 z-20 flex h-14 items-center gap-2 border-b border-line bg-raised px-2 sm:px-4">
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-raised px-2 sm:px-4">
         {menu}
-        <Link href="/" className="rounded px-2 text-lg font-bold tracking-tight text-ink">Nimmi</Link>
+        <Link href="/" aria-label="Nimmi, home" className="rounded px-2"><NimmiLogo lockup={false} /></Link>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {user}
           <ThemeToggle />
