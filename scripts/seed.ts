@@ -122,7 +122,7 @@ function resultFor(name: string, force?: "H" | "L" | "N") {
 }
 
 // ---------------------------------------------------------------------------
-// Patients (40, synthetic Kenyan names across communities in the pilot hospital's catchment)
+// Patients (~100, synthetic Kenyan names across communities in the pilot hospital's catchment)
 // ---------------------------------------------------------------------------
 type Pool = "openOut" | "inpatient" | "emergency" | "endedToday" | "endedPast";
 type PatientDef = { name: string; sex: Sex; age: number; pool: Pool; noNationalId?: boolean };
@@ -167,6 +167,70 @@ const PATIENTS: PatientDef[] = [
   { name: "Hodan Abdi Farah", sex: "female", age: 32, pool: "openOut" },
   { name: "Jaswinder Singh Rayat", sex: "male", age: 46, pool: "endedToday" },
   { name: "Muthoni Wanjiku Ndegwa", sex: "female", age: 1, pool: "openOut", noNationalId: true },
+  // 40+: appended so the first 40 keep their PRNG draws (same codes, phones and IDs as before).
+  // Same-name pairs (avoiding "Kamau", which is the demo doctor's name):
+  { name: "John Kariuki", sex: "male", age: 42, pool: "openOut" },
+  { name: "John Kariuki", sex: "male", age: 67, pool: "inpatient" },
+  { name: "Mary Wanjiku", sex: "female", age: 35, pool: "openOut" },
+  { name: "Mary Wanjiku", sex: "female", age: 58, pool: "endedPast" },
+  { name: "Gurpreet Singh", sex: "male", age: 29, pool: "openOut" },
+  { name: "Gurpreet Singh", sex: "male", age: 74, pool: "endedToday" },
+  { name: "Mohamed Hassan", sex: "male", age: 51, pool: "emergency" },
+  { name: "Mohamed Hassan", sex: "male", age: 8, pool: "openOut" },
+  { name: "Njeri Wambugu", sex: "female", age: 0, pool: "openOut" },
+  { name: "Gathoni Muriuki", sex: "female", age: 90, pool: "inpatient" },
+  { name: "Kinyanjui Ngugi", sex: "male", age: 56, pool: "endedPast" },
+  { name: "Wairimu Nduta Kimani", sex: "female", age: 33, pool: "openOut" },
+  { name: "Mugo Kahara", sex: "male", age: 71, pool: "endedToday" },
+  { name: "Odhiambo Okoth", sex: "male", age: 40, pool: "openOut" },
+  { name: "Anyango Auma", sex: "female", age: 19, pool: "openOut" },
+  { name: "Ochieng Owino", sex: "male", age: 63, pool: "inpatient" },
+  { name: "Adongo Akoth", sex: "female", age: 6, pool: "openOut" },
+  { name: "Onyango Opiyo", sex: "male", age: 28, pool: "emergency" },
+  { name: "Wanyama Masinde", sex: "male", age: 47, pool: "endedPast" },
+  { name: "Nekesa Naliaka", sex: "female", age: 34, pool: "openOut" },
+  { name: "Shikuku Mukhwana", sex: "male", age: 52, pool: "endedToday" },
+  { name: "Khisa Nasimiyu", sex: "female", age: 17, pool: "openOut" },
+  { name: "Kipkemoi Langat", sex: "male", age: 38, pool: "openOut" },
+  { name: "Chepkoech Rotich", sex: "female", age: 26, pool: "inpatient" },
+  { name: "Kiplagat Korir", sex: "male", age: 81, pool: "inpatient" },
+  { name: "Jepchirchir Koech", sex: "female", age: 44, pool: "endedPast" },
+  { name: "Kibet Cheruiyot", sex: "male", age: 3, pool: "openOut" },
+  { name: "Mutua Musyoki", sex: "male", age: 60, pool: "endedPast" },
+  { name: "Kanini Mbithe", sex: "female", age: 21, pool: "openOut" },
+  { name: "Muli Kyalo", sex: "male", age: 33, pool: "emergency" },
+  { name: "Ndinda Wambua", sex: "female", age: 70, pool: "inpatient" },
+  { name: "Nyakundi Ombati", sex: "male", age: 49, pool: "openOut" },
+  { name: "Kwamboka Bosibori", sex: "female", age: 37, pool: "endedToday" },
+  { name: "Onchari Mogaka", sex: "male", age: 14, pool: "openOut" },
+  { name: "Mutethia Kinoti", sex: "male", age: 55, pool: "inpatient" },
+  { name: "Kagwiria Nkatha", sex: "female", age: 31, pool: "openOut" },
+  { name: "Muriungi Mwiti", sex: "male", age: 66, pool: "endedPast" },
+  { name: "Charo Katana", sex: "male", age: 45, pool: "openOut" },
+  { name: "Sidi Kahindi", sex: "female", age: 28, pool: "endedToday" },
+  { name: "Baya Ngala", sex: "male", age: 2, pool: "openOut" },
+  { name: "Rehema Kache", sex: "female", age: 59, pool: "inpatient" },
+  { name: "Ahmed Abdirahman Ali", sex: "male", age: 36, pool: "openOut" },
+  { name: "Amina Yusuf Ibrahim", sex: "female", age: 24, pool: "endedPast" },
+  { name: "Farah Omar Abdi", sex: "male", age: 77, pool: "inpatient" },
+  { name: "Sahra Mohamud Aden", sex: "female", age: 11, pool: "openOut" },
+  { name: "Parsimei Lemayian", sex: "male", age: 41, pool: "endedToday" },
+  { name: "Naserian Sintamei", sex: "female", age: 23, pool: "openOut" },
+  { name: "Sankale Meitamei", sex: "male", age: 58, pool: "inpatient" },
+  { name: "Nashipae Resian", sex: "female", age: 30, pool: "emergency" },
+  { name: "Manjit Kaur Sohal", sex: "female", age: 63, pool: "endedPast" },
+  { name: "Harjit Singh Kalsi", sex: "male", age: 82, pool: "inpatient" },
+  { name: "Navneet Kaur Dhillon", sex: "female", age: 7, pool: "openOut" },
+  { name: "Amarjit Singh Ghataure", sex: "male", age: 54, pool: "openOut" },
+  { name: "Priya Shah", sex: "female", age: 39, pool: "endedPast" },
+  { name: "Rakesh Patel", sex: "male", age: 61, pool: "openOut" },
+  { name: "Kuldip Singh Hayer", sex: "male", age: 48, pool: "emergency" },
+  { name: "Brian Kiprono", sex: "male", age: 25, pool: "openOut" },
+  { name: "Grace Atieno Oduor", sex: "female", age: 50, pool: "endedPast" },
+  { name: "Kevin Wafula Wekesa", sex: "male", age: 18, pool: "endedToday" },
+  { name: "Esther Nyambura Gichuru", sex: "female", age: 86, pool: "inpatient" },
+  { name: "Daniel Kilonzo", sex: "male", age: 44, pool: "openOut" },
+  { name: "Caroline Moraa", sex: "female", age: 27, pool: "endedToday" },
 ];
 const REVOKED_CODE_PATIENT = 35;
 
@@ -194,7 +258,7 @@ function buildPatients() {
       dateOfBirth: dob,
       sex: p.sex,
       phone: unique(() => (i % 6 === 5 ? `+2541${digits(8)}` : `+2547${digits(8)}`)),
-      nationalId: p.noNationalId ? null : unique(() => `${intBetween(2, 3)}${digits(7)}`),
+      nationalId: p.noNationalId || p.age < 18 ? null : unique(() => `${intBetween(2, 3)}${digits(7)}`),
       shaNumber: i % 4 === 3 || i === 1 ? null : unique(() => `SHA${digits(8)}`), // [assumption] format unverified
       patientCode: unique(() => `NMK-${code4()}-${code4()}`),
       patientCodeRevokedAt: i === REVOKED_CODE_PATIENT ? ago(2 * 1440) : null,
@@ -248,44 +312,44 @@ function buildSpecs(): Spec[] {
     Array.from({ length: count }, () => ({ kind: "ok" as Kind, ...s }));
   return [
     ...pinned,
-    // ordered 12
-    ...n(8, { step: "ordered" }),
-    ...n(3, { step: "ordered", kind: "old" }),
-    ...n(1, { step: "ordered", kind: "missing" }),
-    // paid 14 (2 pinned)
-    ...n(5, { step: "paid" }),
-    ...n(1, { step: "paid", sensitive: true }),
-    ...n(3, { step: "paid", kind: "old" }),
-    ...n(3, { step: "paid", kind: "missing" }),
-    // sample_collected 12
-    ...n(8, { step: "sample_collected" }),
-    ...n(1, { step: "sample_collected", recollected: true }),
-    ...n(3, { step: "sample_collected", kind: "old" }),
-    // in_analysis 16 (3 pinned)
-    ...n(7, { step: "in_analysis" }),
-    ...n(1, { step: "in_analysis", sensitive: true }),
-    ...n(1, { step: "in_analysis", recollected: true }),
+    // ordered 30
+    ...n(22, { step: "ordered" }),
+    ...n(6, { step: "ordered", kind: "old" }),
+    ...n(2, { step: "ordered", kind: "missing" }),
+    // paid 34 (2 pinned)
+    ...n(14, { step: "paid" }),
+    ...n(3, { step: "paid", sensitive: true }),
+    ...n(7, { step: "paid", kind: "old" }),
+    ...n(8, { step: "paid", kind: "missing" }),
+    // sample_collected 30
+    ...n(21, { step: "sample_collected" }),
+    ...n(2, { step: "sample_collected", recollected: true }),
+    ...n(7, { step: "sample_collected", kind: "old" }),
+    // in_analysis 40 (3 pinned)
+    ...n(23, { step: "in_analysis" }),
+    ...n(3, { step: "in_analysis", sensitive: true }),
+    ...n(2, { step: "in_analysis", recollected: true }),
     ...n(1, { step: "in_analysis", type: "Blood culture", patient: 10, sinceCollected: 20 * 60 }),
-    ...n(3, { step: "in_analysis", kind: "old" }),
-    // sent_back 6
-    ...n(3, { step: "sent_back" }),
-    ...n(1, { step: "sent_back", fromPaid: true }),
-    ...n(1, { step: "sent_back", kind: "old" }),
-    ...n(1, { step: "sent_back", kind: "missing" }),
-    // released_to_doctor 22 (3 pinned)
-    ...n(15, { step: "released_to_doctor" }),
-    ...n(1, { step: "released_to_doctor", sensitive: true }),
-    ...n(1, { step: "released_to_doctor", sensitive: true, kind: "past" }), // D39: doctor-only flag after 24 h
-    ...n(2, { step: "released_to_doctor", kind: "past" }), // routine, waiting > 24 h
-    // released_to_patient 30 (4 pinned)
-    ...n(12, { step: "released_to_patient" }),
-    ...n(10, { step: "released_to_patient", kind: "past" }),
-    ...n(1, { step: "released_to_patient", sensitive: true }),
-    ...n(1, { step: "released_to_patient", sensitive: true, kind: "past" }),
-    ...n(2, { step: "released_to_patient", recollected: true }),
-    // cancelled 8 (2 on visits that have ended: cancelled is never missing)
-    ...n(4, { step: "cancelled" }),
-    ...n(2, { step: "cancelled", fromPaid: true }),
+    ...n(8, { step: "in_analysis", kind: "old" }),
+    // sent_back 14
+    ...n(7, { step: "sent_back" }),
+    ...n(3, { step: "sent_back", fromPaid: true }),
+    ...n(2, { step: "sent_back", kind: "old" }),
+    ...n(2, { step: "sent_back", kind: "missing" }),
+    // released_to_doctor 55 (3 pinned)
+    ...n(40, { step: "released_to_doctor" }),
+    ...n(4, { step: "released_to_doctor", sensitive: true }),
+    ...n(2, { step: "released_to_doctor", sensitive: true, kind: "past" }), // D39: doctor-only flag after 24 h
+    ...n(6, { step: "released_to_doctor", kind: "past" }), // routine, waiting > 24 h
+    // released_to_patient 80 (4 pinned)
+    ...n(34, { step: "released_to_patient" }),
+    ...n(30, { step: "released_to_patient", kind: "past" }),
+    ...n(4, { step: "released_to_patient", sensitive: true }),
+    ...n(3, { step: "released_to_patient", sensitive: true, kind: "past" }),
+    ...n(5, { step: "released_to_patient", recollected: true }),
+    // cancelled 18 (2 on visits that have ended: cancelled is never missing)
+    ...n(10, { step: "cancelled" }),
+    ...n(6, { step: "cancelled", fromPaid: true }),
     ...n(1, { step: "cancelled", patient: 16 }),
     ...n(1, { step: "cancelled", fromPaid: true, patient: 19 }),
   ];
@@ -302,14 +366,20 @@ type EventRow = { id: string; labTestId: string; fromStep: TestStep | null; toSt
 
 function main_build() {
   const patients = buildPatients();
+  // The demo doctor and nurse each carry a realistic list (~20 patients); the rest go to synthetic
+  // clinicians who have no Clerk account (the app shows them as "Doctor").
+  const otherDoctors = ["user_seed_doctor_2", "user_seed_doctor_3", "user_seed_doctor_4"];
+  const nurses = [pick(staff.nurse, 0, "nurse"), "user_seed_nurse_2", "user_seed_nurse_3"];
+  let nurseTurn = 0;
   const visits: VisitRow[] = patients.map((p, i) => {
     const def = PATIENTS[i];
     const type: VisitType = def.pool === "inpatient" ? "inpatient" : def.pool === "emergency" ? "emergency" : "outpatient";
     const needsNurse = type !== "outpatient" || i % 3 === 0;
     return {
       id: newId("vis"), patientId: p.id, type, startedAt: NOW, endedAt: null, pool: def.pool, patientIndex: i,
-      doctor: pick(staff.doctor, i, "doctor"), // patient 0 (Baraka 34) gets the first doctor (Dr Kamau)
-      nurse: needsNurse ? pick(staff.nurse, i, "nurse") : null,
+      // patient 0 (Baraka 34) gets the first doctor (Dr Kamau)
+      doctor: i < 10 || i % 10 === 0 ? pick(staff.doctor, 0, "doctor") : otherDoctors[i % otherDoctors.length],
+      nurse: needsNurse ? nurses[nurseTurn++ % nurses.length] : null,
       anchorMinutes: 0,
     };
   });
@@ -317,7 +387,10 @@ function main_build() {
   for (const v of visits) pools[v.pool].push(v);
   pools.endedPast.forEach((v, k) => (v.anchorMinutes = [1, 2, 3, 4, 6][k % 5] * 1440 + 120));
   pools.inpatient.forEach((v, k) => (v.anchorMinutes = (1 + (k % 4)) * 1440));
-  const openAll = [...pools.openOut, ...pools.emergency, ...pools.inpatient];
+  // The named demo patients (Baraka x2, Faith x2, Wambui, Kiprotich) keep only their pinned tests.
+  const rrPool = (...ps: Pool[]) => ps.flatMap((p) => pools[p]).filter((v) => v.patientIndex > 5);
+  const openAll = rrPool("openOut", "emergency", "inpatient");
+  const releasedAll = rrPool("openOut", "emergency", "inpatient", "endedToday");
   const rr: Record<string, number> = {};
   const roundRobin = (key: string, list: VisitRow[]) => list[(rr[key] = (rr[key] ?? -1) + 1) % list.length];
 
@@ -333,8 +406,9 @@ function main_build() {
     // 1. visit
     const visit =
       spec.patient !== undefined ? visits[spec.patient]
-      : spec.kind === "missing" ? roundRobin("missing", pools.endedToday)
-      : spec.kind === "past" ? roundRobin("past", pools.endedPast)
+      : spec.kind === "missing" ? roundRobin("missing", rrPool("endedToday"))
+      : spec.kind === "past" ? roundRobin("past", rrPool("endedPast"))
+      : spec.step === "released_to_patient" ? roundRobin("released", releasedAll)
       : roundRobin("open", openAll);
 
     // 2. test type
@@ -570,6 +644,22 @@ async function main() {
   console.log(`  Baraka (34) FBC: in analysis ${Math.floor(minutesSince(fbc.stepEnteredAt))} min, ${Math.floor(minutesSince(fbc.sampleCollectedAt!) - 60)} min over TAT`);
   const revoked = patients.find((p) => p.patientCodeRevokedAt)!;
   console.log(`  Revoked code for the "No patient found" demo: ${revoked.patientCode}`);
+
+  const caseload = (userId: string) => new Set(assignments.filter((a) => a.staffUserId === userId && !a.endedAt).map((a) => a.visitId)).size;
+  console.log(`\nDemo doctor: ${caseload(staff.doctor[0])} patients with an open assignment; demo nurse: ${caseload(staff.nurse[0])}.`);
+
+  // Cheat-sheet for demoing search, taken from the generated rows.
+  const who = (i: number) => `${PATIENTS[i].name} (${PATIENTS[i].age})`;
+  const first2 = (field: "phone" | "nationalId" | "shaNumber", idx: number[]) =>
+    idx.filter((i) => patients[i][field]).slice(0, 2).map((i) => `${patients[i][field]}  -> ${who(i)}`);
+  const namesSeen = (name: string) => PATIENTS.filter((p) => p.name.startsWith(name)).map((p) => `${p.name} (${p.age})`).join(", ");
+  console.log("\nHow to search (synthetic data):");
+  for (const n of ["Baraka Otieno", "Mary Wanjiku", "Gurpreet Singh"]) console.log(`  name   "${n}"  -> ${namesSeen(n)}`);
+  for (const l of first2("phone", [42, 43])) console.log(`  phone  ${l}`);
+  for (const l of first2("nationalId", [40, 41])) console.log(`  ID     ${l}`);
+  for (const l of first2("shaNumber", [46, 44, 45, 0])) console.log(`  SHA    ${l}`);
+  for (const i of [0, 4, 1]) console.log(`  code   ${patients[i].patientCode}  -> ${who(i)}`);
+  console.log(`  code   ${revoked.patientCode}  -> revoked: "No patient found"`);
 
   // append-only trigger proof (nothing is left behind: the failed statement rolls its transaction back)
   const rejected = async (label: string, attempt: () => Promise<unknown>) => {
