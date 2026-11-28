@@ -1,0 +1,133 @@
+// Who may see what. Pure: no I/O, imported by lib/access.ts, lib/tests and the UI shell.
+// The whole prd §4 matrix + ADR 0002 + D27, D32, D37, D40 lives here.
+
+export const ROLES = ["patient", "receptionist", "nurse", "doctor", "lab_technician", "accounts_officer"] as const;
+export type Role = (typeof ROLES)[number];
+
+/** The viewer's relationship to one patient: it is them, or they are an assigned clinician on an open assignment. */
+export type Relationship = { self: boolean; assigned: boolean };
+
+/** List-level needs (no single patient) and per-patient needs. */
+export type Need =
+  | "search"
+  | "worklist"
+  | "bench"
+  | "billing"
+  | "myPatients"
+  | "myTests"
+  | "status"
+  | "value"
+  | "move";
+
+type Rule = (rel: Relationship) => boolean;
+const always: Rule = () => true;
+const self: Rule = (rel) => rel.self;
+const assigned: Rule = (rel) => rel.assigned;
+
+/**
+ * The access matrix (prd §4, 02-design §2). A missing cell means denied.
+ * Patient "value" is only the relationship half: release + SMS code are enforced in lib/test-data.ts.
+ * Lab "value" covers tests on the bench; the bench query limits which tests those are.
+ */
+const MATRIX: Record<Role, Partial<Record<Need, Rule>>> = {
+  patient: { status: self, value: self, myTests: self },
+  receptionist: { search: always, worklist: always, status: always },
+  nurse: { search: always, worklist: always, status: always, value: assigned, myPatients: always, move: assigned },
+  doctor: { status: assigned, value: assigned, myPatients: always, move: assigned },
+  lab_technician: { value: always, bench: always, move: always },
+  accounts_officer: { billing: always, move: always },
+};
+
+const NO_RELATIONSHIP: Relationship = { self: false, assigned: false };
+
+export function isRole(value: unknown): value is Role {
+  return typeof value === "string" && (ROLES as readonly string[]).includes(value);
+}
+
+/** Pure yes/no for one role, one need, one relationship. No role, or an unknown one, gets nothing (D27). */
+export function decide(role: Role | null, need: Need, rel: Relationship = NO_RELATIONSHIP): boolean {
+  if (!isRole(role)) return false;
+  const rule = MATRIX[role][need];
+  return rule ? rule(rel) : false;
+}
+
+// ---------------------------------------------------------------------------
+// Projection rules: what a role may see of a patient it is allowed to see.
+
+export const CONFIDENTIAL_TEST_NAME = "Confidential test";
+
+/** D37: a sensitive test's real name is for the doctor, the lab, assigned nurses and the patient themselves. */
+export function testNameFor(role: Role | null, rel: Relationship, name: string, sensitive: boolean): string {
+  if (!sensitive) return name;
+  const sees =
+    role === "lab_technician" ||
+    (role === "doctor" && rel.assigned) ||
+    (role === "nurse" && rel.assigned) ||
+    (role === "patient" && rel.self);
+  return sees ? name : CONFIDENTIAL_TEST_NAME;
+}
+
+export type FieldView = "none" | "last4" | "full";
+export type IdentityView = { ageSex: boolean; phone: FieldView; nationalId: "none" | "last4"; sha: "none" | "last4" };
+
+const HIDDEN: IdentityView = { ageSex: false, phone: "none", nationalId: "none", sha: "none" };
+
+/**
+ * D40 + UX §11. `list` = search results and table rows; `header` = the one-patient page header.
+ * Name and patient code are shown to every role that may see the patient at all.
+ */
+export function identityView(role: Role | null, rel: Relationship, where: "list" | "header"): IdentityView {
+  switch (role) {
+    case "receptionist":
+    case "nurse":
+      return { ageSex: true, phone: where === "header" ? "full" : "last4", nationalId: "last4", sha: "last4" };
+    case "doctor":
+      return rel.assigned ? { ageSex: true, phone: "full", nationalId: "last4", sha: "last4" } : HIDDEN;
+    case "patient":
+      return rel.self ? { ageSex: true, phone: "full", nationalId: "last4", sha: "last4" } : HIDDEN;
+    case "lab_technician":
+      return { ...HIDDEN, ageSex: true };
+    default:
+      return HIDDEN; // accounts_officer, no role
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The shell: one sidebar, per-role items (UX §1, D36). `icon` is a lucide-react icon name.
+
+export type NavItem = { href: string; label: string; icon: string };
+
+export const NAV: Record<Role, NavItem[]> = {
+  receptionist: [
+    { href: "/reception", label: "Where's my result?", icon: "Search" },
+    { href: "/reception/worklist", label: "Old & missing", icon: "TriangleAlert" },
+  ],
+  nurse: [
+    { href: "/nurse", label: "Where's my result?", icon: "Search" },
+    { href: "/nurse/my-patients", label: "My patients", icon: "Users" },
+    { href: "/nurse/collect", label: "Collect samples", icon: "TestTube" },
+    { href: "/nurse/worklist", label: "Old & missing", icon: "TriangleAlert" },
+  ],
+  lab_technician: [
+    { href: "/lab", label: "Bench queue", icon: "FlaskConical" },
+    { href: "/lab/verify", label: "To verify", icon: "CircleCheck" },
+    { href: "/lab/sent-back", label: "Sent back", icon: "Undo2" },
+  ],
+  doctor: [
+    { href: "/doctor", label: "New results", icon: "Inbox" },
+    { href: "/doctor/patients", label: "My patients", icon: "Users" },
+  ],
+  accounts_officer: [
+    { href: "/accounts", label: "Waiting for payment", icon: "Receipt" },
+    { href: "/accounts/paid-today", label: "Paid today", icon: "Check" },
+  ],
+  patient: [
+    { href: "/patient", label: "My tests", icon: "List" },
+    { href: "/patient/details", label: "My details", icon: "User" },
+  ],
+};
+
+/** Where a signed-in user lands. null = no role assigned yet: no patient data anywhere (E1-S4). */
+export function homeFor(role: Role | null): string | null {
+  return isRole(role) ? NAV[role][0].href : null;
+}

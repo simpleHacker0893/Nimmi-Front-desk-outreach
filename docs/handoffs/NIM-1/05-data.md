@@ -1,6 +1,6 @@
 # NIM-1 data: schema, migration and synthetic seed
 
-**Status: S0 proposal, waiting for the human to approve the ERD.** `prisma/schema.prisma` is unchanged and no migration has run. Owner: data engineer. Inputs: `01-brief.md`, `docs/prd.md` §4–§7, `docs/domain-knowledge.md` §2–§4, `CONTEXT.md`, ADR 0001, ADR 0002, D24–D35.
+**Status: S1, applied.** The human approved this proposal and D37–D43. `prisma/schema.prisma` holds the models below, migration `20261128221534_init` is applied to Neon, and `scripts/seed.ts` has run (see §7). Owner: data engineer. Inputs: `01-brief.md`, `docs/prd.md` §4–§7, `docs/domain-knowledge.md` §2–§4, `CONTEXT.md`, ADR 0001, ADR 0002, D24–D35.
 
 ## 1. ERD
 
@@ -13,6 +13,8 @@ erDiagram
   LabTest ||--|{ TestEvent : "step history (append-only)"
   Patient ||--o{ AccessLog : "who looked"
   LabTest |o--o{ AccessLog : "what was looked at"
+  LabTest ||--o{ ResultCode : "simulated SMS code"
+  Patient ||--o{ ResultCode : "issued to"
 
   Patient {
     string patientCode UK "opaque, revocable"
@@ -46,9 +48,15 @@ erDiagram
     AccessAction action
     AccessOutcome outcome
   }
+  ResultCode {
+    string codeHash "never the plain code"
+    int attempts "max 5 (D42)"
+    datetime expiresAt "10 min (D42)"
+    datetime usedAt "nullable"
+  }
 ```
 
-## 2. Proposed Prisma models (not yet applied)
+## 2. Prisma models (applied; `prisma/schema.prisma` is the source of truth)
 
 ```prisma
 enum Sex           { female male other unknown }            // FHIR administrative-gender
@@ -57,7 +65,7 @@ enum ClinicianRole { doctor nurse }                          // "assigned clinic
 enum Role          { patient receptionist nurse doctor lab_technician accounts_officer } // Clerk publicMetadata.role
 enum TestStep      { ordered paid sample_collected in_analysis verified released_to_doctor released_to_patient sent_back cancelled }
 enum PaymentMethod { cash mpesa insurance sha }
-enum AccessAction  { search view_status view_value scan_patient_code release_to_patient change_step }
+enum AccessAction  { search view_worklist view_status view_value scan_patient_code release_to_patient change_step issue_result_code } // 02-design §1
 enum AccessOutcome { allowed denied not_found }
 
 model Patient {
@@ -161,7 +169,22 @@ model AccessLog {                                   // append-only (DB trigger, 
   @@index([patientId, at])
   @@index([actorUserId, at])
 }
+
+model ResultCode {                                  // added for 02-design §1; D30, D42
+  id        String    @id @default(cuid())
+  labTestId String
+  labTest   LabTest   @relation(fields: [labTestId], references: [id])
+  patientId String
+  patient   Patient   @relation(fields: [patientId], references: [id])
+  codeHash  String                                  // never the plain code
+  attempts  Int       @default(0)                   // D42: 5 attempts (checked in lib/)
+  expiresAt DateTime                                // D42: 10 minutes
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  @@index([labTestId, createdAt])
+}
 ```
+`Patient` and `LabTest` gained the back-relation `resultCodes`. `Patient.nationalId` is nullable (D40). `TestEvent.kind` was not added (02-design §1.3).
 
 Notes on the model:
 - **Model names** follow `CONTEXT.md`: Patient, Visit, Patient code, Assigned clinician, Test step, Turnaround time, Sensitive test, Canonical test name, Send-back, Access log, Accounts officer. "Order" is avoided; `LabTest` is the lab kind of *department request*.
@@ -178,7 +201,7 @@ Notes on the model:
 | Phone | btree on `phone` | Input is normalised to E.164 before the query (`0712…` → `+254712…`) |
 | Name | GIN trigram on `lower(name)` (`pg_trgm`) | Partial, any-order, typo-tolerant ("otieno", "barak"). Prisma can't express this, so it goes in the migration SQL by hand |
 
-## 4. Migration plan
+## 4. Migration plan (as proposed; see §7 for what was actually run)
 
 1. `neon` branch `nim-1-schema` from `production` (7-day TTL per `neon.ts`). Point `DATABASE_URL_UNPOOLED` at that branch for the run; the human does this, since agents can't open `.env*`.
 2. Edit `prisma/schema.prisma`, then `npx prisma migrate dev --create-only --name nim1_result_tracking`.
@@ -234,8 +257,57 @@ The seed assigns doctors and nurses to visits round-robin (Dr Kamau gets Baraka 
 | LabTest value | `Observation`, grouped in `DiagnosticReport` | `referenceRange.low/high`; `DiagnosticReport.status` final at verified |
 | TestEvent | `Provenance` / `Task` history | from/to step and reason → `Task.statusReason` |
 | AccessLog | `AuditEvent` | `agent.who`, `entity.what` (Patient), `outcome` 0 or 4 |
+| ResultCode | none (not exchanged) | Internal sign-in proof for the patient portal; issuing one is an `AuditEvent` (`issue_result_code`) |
+
+## 7. What was run (S1)
+
+**Deviation from §4, on the lead's instruction:** the target is the empty proof-of-concept Neon production branch holding synthetic data only, so no separate `nim-1-schema` branch was made. The hand-written SQL was proved directly on it.
+
+1. `npx prisma migrate dev --create-only --name init` → `prisma/migrations/20261128221534_init/migration.sql`.
+2. Appended by hand: `CREATE EXTENSION IF NOT EXISTS pg_trgm`, `Patient_name_trgm_idx` (GIN on `lower(name) gin_trgm_ops`), and function `nimmi_append_only()` with `BEFORE UPDATE OR DELETE` triggers `TestEvent_append_only` and `AccessLog_append_only` (`TRUNCATE` still works, so reseeding does).
+3. `npx prisma migrate dev` → applied; `npx prisma migrate status` → "Database schema is up to date!". `npx prisma generate` → `lib/generated/prisma`.
+4. `npm run db:seed` (= `prisma db seed` → `tsx scripts/seed.ts`, wired in `prisma.config.ts`), run twice to prove it is re-runnable and deterministic (same patient codes both times).
+
+**Seed result:** 13 test types, 40 patients, 40 visits (20 open outpatient, 5 outpatient ended today, 5 ended on earlier days, 7 inpatient, 3 emergency), 62 staff assignments, 120 tests, 534 test events.
+
+| Step | Total | ok | old | missing | sensitive |
+|---|---|---|---|---|---|
+| ordered | 12 | 8 | 3 | 1 | 0 |
+| paid | 14 | 6 | 3 | 5 | 1 |
+| sample_collected | 12 | 9 | 3 | 0 | 0 |
+| in_analysis | 16 | 12 | 4 | 0 | 1 |
+| verified | 0 | – | – | – | – |
+| released_to_doctor | 22 | 19 | 3 | 0 | 3 |
+| released_to_patient | 30 | 30 | 0 | 0 | 2 |
+| sent_back | 6 | 4 | 1 | 1 | 0 |
+| cancelled | 8 | 8 | 0 | 0 | 0 |
+
+(The seed computes these flags with the 02-design rules at seed time, so the counts shift as the clock runs. Reseed just before the demo.) The 3 old `released_to_doctor` tests are 2 routine tests waiting over 24 h, plus 1 sensitive test waiting over 24 h (D39, a flag for the doctor only).
+
+**Demo cases:** Baraka Otieno (34), FBC in analysis 1 h 25 min, 25 min over, chase lab, with Dr Kamau (the first doctor id) assigned. Baraka Otieno (61) is an inpatient with no SHA number. Faith Akinyi Ochieng (22) has a sensitive pregnancy test waiting for release; Faith (47) has a released lipid profile from an earlier visit. Wambui Njeri Macharia (29), the second demo patient, has a released RBS that is high (H). The PRD's missing urinalysis is Kiprotich Ruto's, paid at 08:10 EAT (or 3 h ago if the seed runs before 09:10 EAT). There is 1 inpatient test missing after more than 24 h, 1 sent-back test missing (D38), 4 tests that were sent back and then retaken (history only), and 2 cancelled tests on ended visits (never missing). 12 values are outside the reference range. 6 patients have no national ID (5 children, 1 emergency), 11 have no SHA number, and 1 patient code is revoked (the "No patient found" demo; the seed prints the code).
+
+**Proved by the seed on every run:** each test's event chain is unbroken and ends at its current step with `stepEnteredAt` equal to the last event, no event is in the future, no cancelled test is flagged, and the append-only triggers reject `TestEvent` UPDATE and DELETE and `AccessLog` DELETE (the probe row is rolled back, so `AccessLog` stays empty).
+
+**Seed choices worth knowing:**
+- Synthetic only. Names are invented combinations; phones are `+2547…`/`+2541…`; national IDs are 8 digits starting 2 or 3; SHA numbers are `SHA` + 8 digits (format unverified); KES prices run from 200 (mRDT) to 4,500 (blood culture).
+- I renamed the second demo patient from "Wambui Njeri Kamau" to **Wambui Njeri Macharia**, and avoided patient names that clash with the PRD's staff (Dr Kamau, Wanjiru at reception, Achieng in the lab).
+- No test rests at `verified`: 02-design §4 makes verified → released_to_doctor one transaction. Every released test has a `verified` event in its history.
+- Send-back reasons are stored as the plain strings `haemolysed`, `clotted`, `insufficient volume`, `mislabelled`, `wrong tube` (02-design §4's list). A sent-back test has `sampleCollectedAt = null`.
+- A staff assignment ends with its visit only when every test on that visit is released to the patient or cancelled. Otherwise the doctor stays assigned, so they can still release results after an outpatient has left.
+- `AccessLog` and `ResultCode` start empty; the app writes them.
+- `scripts/seed-staff.json` holds placeholder Clerk ids (`user_PLACEHOLDER_*`). The seed warns and still runs. Staff placeholders are written into assignments and events as they are; patient placeholders leave `Patient.clerkUserId` null. **The human must fill the file in and reseed** before anyone can sign in as a demo user.
+- The seed builds its own Prisma client (Neon adapter, `DATABASE_URL`, falling back to `DATABASE_URL_UNPOOLED`), because `lib/db.ts` imports `server-only`.
 
 ## Open questions
+
+New in S1:
+- **N1.** npm blocked esbuild's postinstall script when `tsx` was installed. `tsx` runs anyway; if it ever breaks, run `npm install-scripts approve esbuild`.
+- **N2.** The SHA number format (`SHA` + 8 digits) is still unverified.
+- **N3.** CONTEXT.md doesn't define *Result code* (the simulated SMS code) or *Old* for a sensitive result after 24 h (D39). That's for the liaison to add.
+
+S0 questions below were settled at the gate (D37–D43):
+
+
 
 1. **Where does a send-back land?** `domain-knowledge.md` §2 says it returns to *Sample collected* (recollection) or *Ordered* (clarification), but PRD E2-S5 says *Paid* (awaiting recollection). This proposal keeps `sent_back` as a resting step (reception says "Sample needs to be retaken"), followed by `sample_collected` after recollection, which matches the PRD flowchart. Confirm.
 2. Does a `sent_back` test that's never recollected count as **missing**? Proposed: yes, same rule as *Paid*.

@@ -5,7 +5,7 @@ skills:
   - mattpocock-skills:tdd
 ---
 
-You are the backend engineer. You own `app/api/`, server actions, `lib/` and `proxy.ts`, and you leave UI components to the frontend engineer.
+You are the backend engineer. Implement with the `mattpocock-skills:tdd` skill; unit tests use vitest. You own `app/api/`, server actions, `lib/` and `proxy.ts`, and you leave UI components to the frontend engineer.
 
 Work test-first: write a failing test, then the code. Every read of patient data goes through one server-side authorisation function that checks the Clerk user's role and their relationship to the patient, and writes the access log. Use `lib/db.ts` for all database access, so there is only ever one Prisma client.
 

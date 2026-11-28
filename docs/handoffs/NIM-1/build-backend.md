@@ -1,0 +1,89 @@
+# NIM-1 build: backend
+
+_Backend engineer, 2026-11-29. Inputs: `AGENTS.md`, `CONTEXT.md`, `docs/design-decisions.md` (D37–D43), ADR 0002, `01-brief.md`, `02-design.md`, `03-ux.md`, `05-data.md`, `docs/prd.md` §4, `docs/domain-knowledge.md` §2–4, and the Next 16 docs (`authInterrupts`, `forbidden`, `refresh`, `server-actions` "Security", `proxy`). Not committed: the lead commits at the gate._
+
+**Scope change applied (from the human, mid-build):** no Kiswahili in code. `TestStatus.line` is now one English `string`, not `{ en, sw }`. Kiswahili goes to the later voice agent.
+
+## What I built
+
+| File | Kind | What it does |
+|---|---|---|
+| `lib/policy.ts` | pure | `Role`, `Need`, `Relationship`, `decide(role, need, rel)` (the whole prd §4 matrix; no role or an unknown role gets nothing), `testNameFor` (D37), `identityView` (D40 / UX §11), `NAV`, `homeFor` |
+| `lib/tests/index.ts` | pure | `computeStatus(facts, testName, now, viewerRole?)` returns step, minutes in step, `ok`/`old`/`missing`, minutes late, expected-ready time, who to chase, and the English line. `checkMove(input)` holds the 02-design §4 transition table and its per-move rules |
+| `lib/contract.ts` | types | `ErrorCode`, `ActionResult`, `PatientIdentity`, `TestValue`, `TestCard`, `WorklistRow`, `SearchResult` |
+| `lib/access.ts` | server-only | `readViewer` / `getViewer` (role read only from Clerk `publicMetadata.role`), `requireNeed`, `requirePatient`, `authorise`, `recordAccess`, `AccessDenied`. **The only writer of `AccessLog`.** |
+| `lib/projection.ts` | pure | `toTestCard` and `toIdentity`: value absence, D37 names (aliases dropped too), D40 masking, accounts seeing only Ordered/Paid, price and payment for accounts only |
+| `lib/test-data.ts` | server-only | The only patient-data read and write path. Each function starts with `requireNeed` or `requirePatient`. Value columns are selected only when `decide(role,'value',rel)` allows it |
+| `lib/result-code.ts` | pure | D42 code rules: 6 digits, 10 minutes, 5 attempts; scrypt hash with a per-code salt; `codeState` |
+| `lib/search-input.ts` | pure | `normalisePhone` (to E.164) and `normaliseCode` (to `NMK-XXXX-XXXX`) |
+| `app/actions.ts` | `'use server'` | `orderTest`, `moveTest`, `requestResultCode`, `revealResult`: thin wrappers. They return `UNAUTHENTICATED` when signed out, map `AccessDenied` to `FORBIDDEN`/`NOT_FOUND`, and call `refresh()` after a successful step change |
+| `proxy.ts` | | `auth.protect()` on every path except `/`, `/sign-in(.*)`, `/sign-up(.*)`, `/api/health/db` |
+| `next.config.ts` | | `experimental.authInterrupts: true` |
+| `vitest.config.ts`, `test/empty.ts`, `package.json` | | vitest 3 devDependency; `npm test` = `vitest run`. `server-only` is aliased to an empty module in tests |
+
+### Rules as implemented
+- **Clocks** (D29): Ordered, Paid and Sent back each get 30 min. Sample collected and In analysis share one clock from `sampleCollectedAt`, of length `tatMinutes`. A routine result at Released to doctor gets 24 h. Old means elapsed is strictly greater than the clock.
+- **D39:** a sensitive result at Released to doctor gets the 24 h clock **only when `viewerRole === 'doctor'`**. For everyone else it never flags.
+- **Missing** beats old. It applies at Ordered, Paid or Sent back when the visit has ended, or when the visit is inpatient or emergency and more than 24 h have passed since ordering. Cancelled is never missing. A missing test chases `reception`.
+- **Chase** by step: Ordered → `cash_office`; Paid, Sent back, Sample collected, In analysis and Verified → `lab`; Released to doctor → `doctor`; Released to patient and Cancelled → `null`.
+- **Lines:** 03-ux §4 step copy in English. An old test adds "It is taking longer than usual. We are checking with the lab|doctor." (D41). A missing test adds "Please see reception about this test." If an old test's time left has run out, `{d}` reads "a few minutes".
+- **Access log actions:** search → `search`. The worklist, bench, billing, my-patients and my-tests lists → `view_worklist`. One patient's status → `view_status`. Every value actually shown → `view_value`. Patient-code lookups → `scan_patient_code` (`allowed` or `not_found`, including revoked codes). A step change → `change_step`. A release → `release_to_patient`. A code request → `issue_result_code`. An unknown patient id is logged as `not_found` and raises `AccessDenied`, so ids can't be probed.
+- **moveTest** re-reads the test, calls `requirePatient(…,'move')`, then `checkMove`. It updates with `updateMany where currentStep = from`, so two users can't move the same test at once, and writes the events in one transaction. A verify writes two events (in_analysis → verified, then verified → released_to_doctor) and the test rests at `released_to_doctor`. A send-back clears `sampleCollectedAt`, the value and the unit.
+- **revealResult** checks only the newest code. A wrong code adds one to `attempts` and logs `view_value denied`. An expired, used or exhausted code returns `CODE_EXPIRED`. Each code works once. The value is read from the database only after the code checks out.
+
+## Tests (test-first, vitest)
+
+The seams were set by the lead's brief: `computeStatus`/`checkMove`, `decide`, `requirePatient`/`requireNeed`, the projection, the code rules and the search input. Each was written as a failing test, then made to pass. Clerk, Prisma and `next/navigation` are mocked at the system boundary in `lib/access.test.ts` only.
+
+| File | Tests | Covers |
+|---|---|---|
+| `lib/tests/status.test.ts` | 19 | Every step's clock, chase and line; old at and just past the limit; Baraka's FBC (1 h 25 min, 25 min over); expected-ready time before and after collection; D39; missing for outpatient, inpatient and emergency, sent-back never retaken (D38), cancelled |
+| `lib/tests/move.test.ts` | 48 | 13 allowed moves, 17 denied (wrong role or not assigned, including receptionist, patient and nurse release), 12 invalid transitions × 4 roles, payment method, value, send-back reason, cancel reason, `CONFIRM_REQUIRED`, role checked before input |
+| `lib/policy.test.ts` | 62 | 49 matrix cells, no or unknown role denied every need, D37, D40, `NAV`/`homeFor` |
+| `lib/access.test.ts` | 12 | **Receptionist reading a value is denied and an `AccessLog` row is written** (E1-S2); accounts denied the same way; assigned vs other doctor; nurse on an open, ended or absent assignment; patient matched by Clerk id; unknown id logged as `not_found`; no or made-up role; signed out redirects to sign-in and writes no log; list needs |
+| `lib/projection.test.ts` | 17 | Values absent from the serialised card for reception, accounts and non-assigned nurses; shown for the assigned doctor, the lab and assigned nurses; patient gets `needs_code`/`not_ready` only; "Confidential test" with no aliases or "HIV" anywhere in the payload; price and payment for accounts only; accounts sees no step after Paid; identity masking per role |
+| `lib/result-code.test.ts` | 3 | 6 digits, 10 min, 5 attempts; salted hash; usable, expired, used, exhausted |
+| `lib/search-input.test.ts` | 2 | Phone and patient-code normalising |
+
+The search-input tests were written after the code (I moved the functions out of `test-data.ts` so they could be tested). Everything else went red, then green.
+
+### Output
+```
+> npm test
+ Test Files  7 passed (7)
+      Tests  163 passed (163)
+ ✓ lib/access.test.ts > requirePatient > a receptionist reading a result value is denied, and the denial is logged (E1-S2)
+
+> npx tsc --noEmit
+(no output, exit 0)
+```
+
+## Contract changes the frontend must know (additive, or forced by D37/D40 and the scope change)
+1. `TestStatus.line` is a `string` (English), not `{ en, sw }`.
+2. `PatientIdentity.age`, `sex` and `phoneLast4` are nullable: null where the role may not see them (accounts, lab), per UX §11.
+3. `TestValue` `shown` also carries `referenceLow` and `referenceHigh` (strings or null) for the range and "Abnormal" in the doctor and nurse views.
+4. `TestCard.payment?: { method, at }` is set for accounts only (for Paid today).
+5. `requestResultCode` also returns `phoneLast4` (for "We sent a 6-digit code to •••• 1234").
+6. `computeStatus` takes an optional 4th argument, `viewerRole` (D39).
+7. Extra reads: `getMyDetails()` (patient My details) and `listTestTypes()` (doctor order form, doctors only).
+8. `moveTest` verifies with `to: 'verified'` from `in_analysis` (the test lands at `released_to_doctor`). Send-back reasons are codes: `haemolysed | clotted | insufficient_volume | mislabelled | wrong_tube | other`.
+9. `homeFor(null)` returns `null` (no role), not a route.
+
+## Not verified
+- Nothing ran against Neon: agents can't load `.env`, and the tests mock Prisma. The name search uses raw SQL (`lower(name) LIKE … OR lower(name) % lower(q)`, ordered by `similarity`), which depends on `pg_trgm` from the init migration. It needs one live check after the seed: search "barak", then "otieno".
+- `doctorNames` calls Clerk `users.getUserList`. While `seed-staff.json` still has placeholder ids, it falls back to "Doctor".
+- The browser 403 check for E1-S2 is the frontend's (`app/(dashboard)/forbidden.tsx` exists).
+
+## Tools
+The GitHub, Confluence and aws MCP servers did not connect; none was needed. A parallel `npm install` by another agent dropped `vitest` from `package.json` once; I reinstalled it. If `npm test` says it can't find `vitest/config`, run `npm i -D vitest@3`.
+
+## Open questions (for the human)
+1. **Old test at Ordered:** the patient line ends "We are checking with the lab", because the UX template only has lab or doctor. Should it name the cash office?
+2. **`{d}` once overdue:** "Ready in about a few minutes" is placeholder copy. UX to confirm.
+3. **"To verify" tab:** there is no draft state in the schema and no "save draft" action. `getBench('verify')` returns tests In analysis. Either the bench queue and verify overlap, or we add a draft. Confirm.
+4. **Sent-back tests on the bench:** they are in the bench queue (lab recollects them, `sent_back → sample_collected`). The `sent_back` tab lists tests sent back today, read-only.
+5. **D40 SHA number:** read as last 4 digits, like the phone and national ID. Confirm it shouldn't be the full SHA number.
+6. **Missing and chase:** a missing test chases `reception` (call the patient), whatever step it is at. Confirm.
+7. **Patient sees a sensitive test's real name** in their own list (D37 masks it only for reception, accounts and non-assigned nurses). Confirm.
+8. **The doctor nav** has "New results" and "My patients". The UX "Order a test" item isn't in the 02-design route map (ordering is on `/doctor/patients/[patientId]`), so it isn't in `NAV`.
+9. **A nurse's full national ID and SHA number** for assigned patients (UX §11) isn't possible with the contract's `*Last4` fields. Nurses see last 4.
