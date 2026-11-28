@@ -136,6 +136,10 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 
 | D54 | **Landing visual language follows a founder-supplied hospital print-ad reference (layout only).** Takes from it: white canvas with a grey curve, a greyscale hero with one saturated focal accent, a bold brand-colour headline, an ECG pulse motif, and a solid brand footer band with icon contact items. The reference belongs to another real hospital, so its name, logo, copy and imagery are **not** reused. Colours map to Guru Nanak blue/yellow. Hero visuals are inline SVG (no photos). A new SVG **Nimmi logo** (an ECG line forming an N, with a yellow current-step dot) and an aligned grid footer. |
 
+| D55 | **"Ask Nimmi" assistant with guardrails** (pulls part of D45 into the submission, text first, voice later). An LLM from NVIDIA/Hugging Face (Nemotron per D47) answers status questions for each role. Guardrails sit in layers: (1) **tool scoping**: the model can only call `lib/test-data.ts` functions under the signed-in user's own session, so RBAC and the access log still apply; (2) **input rails**: jailbreak/prompt-injection detection, topic control (lab-test status only), PII in prompts; (3) **output rails**: content safety, no result values for roles that may not see them, no diagnosis or treatment advice; (4) per-role rail profiles. Model-based rails use NVIDIA NemoGuard (content safety, jailbreak detect, topic control) when `NVIDIA_API_KEY` is set; deterministic rails always run. |
+| D56 | **`/demo` page**: a dedicated page to try every role account (one-click sign-in cards plus credentials guidance, with no passwords on the page). |
+| D57 | **Documentation**: README rewritten with screenshots (landing, each role, privacy proof), setup, architecture, guardrails, and testing. |
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
