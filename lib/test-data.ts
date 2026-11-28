@@ -1,13 +1,13 @@
 import "server-only";
 import { clerkClient } from "@clerk/nextjs/server";
-import { AccessDenied, authorise, getViewer, recordAccess, requireNeed, requirePatient, type Viewer } from "./access";
+import { AccessDenied, authorise, getViewer, recordAccess, relationshipTo, requireNeed, requirePatient, type Viewer } from "./access";
 import type { ActionResult, ErrorCode, PatientIdentity, SearchResult, TestCard, WorklistRow } from "./contract";
 import { db } from "./db";
 import type { Prisma } from "./generated/prisma/client";
 import { decide, type Relationship } from "./policy";
 import { toIdentity, toTestCard, type TestRow } from "./projection";
 import { normaliseCode, normalisePhone } from "./search-input";
-import { CODE_TTL_MINUTES, codeState, generateCode, hashCode, verifyCode } from "./result-code";
+import { CODE_MAX_ATTEMPTS, CODE_TTL_MINUTES, codeState, generateCode, hashCode, verifyCode } from "./result-code";
 import { checkMove, computeStatus, type PaymentMethod, type TestStatus, type TestStep } from "./tests";
 
 // Every patient-data read and write (02-design §3). Each function starts with requireNeed or
@@ -21,7 +21,6 @@ const RECENT_DAYS = 30;
 const NONE: Relationship = { self: false, assigned: false };
 const ASSIGNED: Relationship = { self: false, assigned: true };
 const SELF: Relationship = { self: true, assigned: false };
-
 
 const PATIENT_SELECT = {
   id: true,
@@ -88,7 +87,6 @@ function toRow(t: AnyTest): TestRow {
   }
   return row;
 }
-
 
 /** Doctor display names from Clerk, once per page. The patient sees "Dr {surname}" only. */
 async function doctorNames(ids: string[], forPatient: boolean): Promise<Map<string, string>> {
@@ -178,7 +176,6 @@ function toRows(viewer: Viewer, projected: Projected[], relFor: (id: string) => 
     patient: toIdentity(test.visit.patient, viewer.role, relFor(patientId), "list", now),
   }));
 }
-
 
 export async function searchPatients(q: string): Promise<SearchResult> {
   const viewer = await requireNeed("search");
@@ -349,7 +346,6 @@ export async function listTestTypes(): Promise<
   });
 }
 
-
 const fail = <T>(error: ErrorCode, message: string): ActionResult<T> => ({ ok: false, error, message });
 
 export const MESSAGES: Record<ErrorCode, string> = {
@@ -410,14 +406,58 @@ export type MoveTestInput = {
   confirmSensitive?: boolean;
 };
 
+// One AccessLog row per attempt, written once the outcome is known: allowed only when the move was applied.
 export async function moveTest(input: MoveTestInput): Promise<ActionResult<{ status: TestStatus }>> {
+  const viewer = await getViewer();
   const test = await db.labTest.findUnique({
     where: { id: input.labTestId },
-    select: { currentStep: true, visit: { select: { patientId: true } }, testType: { select: { sensitive: true } } },
+    select: {
+      currentStep: true,
+      visit: { select: { patientId: true, patient: { select: { id: true, clerkUserId: true } } } },
+      testType: { select: { sensitive: true } },
+    },
   });
-  if (!test) return fail("NOT_FOUND", MESSAGES.NOT_FOUND);
+  if (!test) {
+    await recordAccess(viewer, { action: "change_step", outcome: "not_found" });
+    return fail("NOT_FOUND", MESSAGES.NOT_FOUND);
+  }
   const patientId = test.visit.patientId;
-  const { viewer, rel } = await requirePatient(patientId, "move", input.labTestId);
+  const moved = await applyMove(viewer, await relationshipTo(viewer, test.visit.patient), test, input);
+  await recordAccess(viewer, {
+    patientId,
+    labTestId: input.labTestId,
+    action: input.to === "released_to_patient" ? "release_to_patient" : "change_step",
+    outcome: moved.ok ? "allowed" : "denied",
+  });
+  if (!moved.ok) return moved;
+
+  const after = await db.labTest.findUniqueOrThrow({ where: { id: input.labTestId }, select: TEST_SELECT });
+  const row = toRow(after);
+  const status = computeStatus(
+    {
+      step: row.currentStep,
+      stepEnteredAt: row.stepEnteredAt,
+      createdAt: row.createdAt,
+      sampleCollectedAt: row.sampleCollectedAt,
+      tatMinutes: row.testType.tatMinutes,
+      sensitive: row.testType.sensitive,
+      visit: row.visit,
+      sentBackReason: row.sentBackReason,
+    },
+    row.testType.canonicalName,
+    new Date(),
+    viewer.role,
+  );
+  return { ok: true, data: { status } };
+}
+
+async function applyMove(
+  viewer: Viewer,
+  rel: Relationship,
+  test: { currentStep: TestStep; testType: { sensitive: boolean } },
+  input: MoveTestInput,
+): Promise<ActionResult> {
+  if (!decide(viewer.role, "move", rel)) return fail("FORBIDDEN", MESSAGES.FORBIDDEN);
   const from = test.currentStep;
   const check = checkMove({
     role: viewer.role!,
@@ -430,12 +470,7 @@ export async function moveTest(input: MoveTestInput): Promise<ActionResult<{ sta
     sensitive: test.testType.sensitive,
     confirmSensitive: input.confirmSensitive,
   });
-  if (!check.ok) {
-    if (check.error === "FORBIDDEN") {
-      await recordAccess(viewer, { patientId, labTestId: input.labTestId, action: "change_step", outcome: "denied" });
-    }
-    return fail(check.error, MESSAGES[check.error]);
-  }
+  if (!check.ok) return fail(check.error, MESSAGES[check.error]);
 
   const now = new Date();
   const actor = { actorUserId: viewer.userId, actorRole: viewer.role! };
@@ -474,29 +509,7 @@ export async function moveTest(input: MoveTestInput): Promise<ActionResult<{ sta
     await tx.testEvent.createMany({ data: events });
     return true;
   });
-  if (!moved) return fail("INVALID_TRANSITION", MESSAGES.INVALID_TRANSITION);
-  if (input.to === "released_to_patient") {
-    await recordAccess(viewer, { patientId, labTestId: input.labTestId, action: "release_to_patient", outcome: "allowed" });
-  }
-
-  const after = await db.labTest.findUniqueOrThrow({ where: { id: input.labTestId }, select: TEST_SELECT });
-  const row = toRow(after);
-  const status = computeStatus(
-    {
-      step: row.currentStep,
-      stepEnteredAt: row.stepEnteredAt,
-      createdAt: row.createdAt,
-      sampleCollectedAt: row.sampleCollectedAt,
-      tatMinutes: row.testType.tatMinutes,
-      sensitive: row.testType.sensitive,
-      visit: row.visit,
-      sentBackReason: row.sentBackReason,
-    },
-    row.testType.canonicalName,
-    new Date(),
-    viewer.role,
-  );
-  return { ok: true, data: { status } };
+  return moved ? { ok: true, data: undefined } : fail("INVALID_TRANSITION", MESSAGES.INVALID_TRANSITION);
 }
 
 /** Load a test for the patient code flow: the viewer must be this patient, and the result released. */
@@ -535,7 +548,7 @@ export async function requestResultCode(input: {
   return { ok: true, data: { simulatedCode: code, expiresAt: expiresAt.toISOString(), phoneLast4: own.patient.phone.slice(-4) } };
 }
 
-/** Checks the latest code for this test (5 attempts, 10 minutes, single use), then shows the value once. */
+/** Checks the latest code for this test (single use, 10 minutes, 5 attempts per test), then shows the value once. */
 export async function revealResult(input: {
   labTestId: string;
   code: string;
@@ -545,11 +558,18 @@ export async function revealResult(input: {
   const { viewer, rel, patient } = own;
   const ids = { patientId: patient.id, labTestId: input.labTestId };
 
-  const latest = await db.resultCode.findFirst({
-    where: { labTestId: input.labTestId, patientId: patient.id },
-    orderBy: { createdAt: "desc" },
+  // D42: the 5-attempt limit is per test, so asking for a new code doesn't reset it.
+  const now = new Date();
+  const recent = await db.resultCode.aggregate({
+    where: { ...ids, createdAt: { gte: new Date(now.getTime() - CODE_TTL_MINUTES * MINUTE) } },
+    _sum: { attempts: true },
   });
-  if (!latest || codeState(latest, new Date()) === "expired") {
+  if ((recent._sum.attempts ?? 0) >= CODE_MAX_ATTEMPTS) {
+    await recordAccess(viewer, { ...ids, action: "view_value", outcome: "denied" });
+    return fail("CODE_EXPIRED", `Too many wrong codes. Wait ${CODE_TTL_MINUTES} minutes, then send a new code.`);
+  }
+  const latest = await db.resultCode.findFirst({ where: ids, orderBy: { createdAt: "desc" } });
+  if (!latest || codeState(latest, now) === "expired") {
     await recordAccess(viewer, { ...ids, action: "view_value", outcome: "denied" });
     return fail("CODE_EXPIRED", MESSAGES.CODE_EXPIRED);
   }

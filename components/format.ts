@@ -1,10 +1,4 @@
-export function formatDuration(minutes: number): string {
-  const m = Math.max(0, Math.round(minutes));
-  const h = Math.floor(m / 60);
-  const rest = m % 60;
-  if (h === 0) return `${rest} min`;
-  return rest === 0 ? `${h} h` : `${h} h ${rest} min`;
-}
+export { formatDuration } from "@/lib/tests";
 
 export function spokenDuration(minutes: number): string {
   const m = Math.max(0, Math.round(minutes));

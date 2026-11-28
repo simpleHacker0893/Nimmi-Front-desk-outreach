@@ -51,8 +51,9 @@ export const PRE_COLLECTION_CLOCK_MIN = 30;
 export const DOCTOR_RELEASE_CLOCK_MIN = 24 * 60;
 
 export function formatDuration(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }

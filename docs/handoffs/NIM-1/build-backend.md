@@ -137,3 +137,70 @@ errors showed only in their new files (app/(dashboard)/_shared/find-patient.tsx,
 ### Open questions (added)
 10. **Route in the access log:** the issue asks for the denied route to be recorded. That needs an `AccessLog.route String?` column, or a `view_page` action, which is a migration for the data engineer. Until then a denied role area is logged as `view_worklist`/`denied` with no route. Add it?
 11. **National ID and SHA lookups** open the patient directly but are logged only as `search`/`allowed`, with no `patientId`. Patient-code lookups log `scan_patient_code` with the patient. Should ID and SHA lookups log the patient they opened too?
+
+---
+
+## Follow-up: S4 review fixes (2026-11-29, third run)
+
+Inputs: `06-review.md`, the lead's S4 brief. Not committed. I didn't touch `app/(public)/**`, `app/onboarding/**`, `app/page.tsx`, `lib/demo.ts`, `lib/onboarding.ts`, `lib/pilot-request.ts` or `prisma/`.
+
+### Must-fix 3: `moveTest` logs the real outcome, once
+- `moveTest` no longer calls `requirePatient(…,'move')`, which logged `change_step allowed` before `checkMove` ran. It now:
+  1. loads the relationship with `relationshipTo` (now exported from `lib/access.ts`; it writes no log);
+  2. runs `decide(role,'move',rel)`, then `checkMove`, then the conditional update (`applyMove`);
+  3. writes **one** `AccessLog` row through `recordAccess`.
+- The row's outcome is `allowed` only when the move was applied. FORBIDDEN, INVALID_TRANSITION, VALIDATION, CONFIRM_REQUIRED and a lost race are all logged `denied`.
+- A release is logged as `release_to_patient`; every other move as `change_step`. A release used to write both rows.
+- An unknown `labTestId` is logged `change_step`/`not_found` with `patientId` and `labTestId` null (`labTestId` is a foreign key, so it can't hold an id that doesn't exist). Before this change it was not logged at all.
+- `lib/access.ts` is still the only module that writes `AccessLog`.
+
+### D42: the 5-attempt lock is per test
+`revealResult` sums `ResultCode.attempts` for `(labTestId, patientId)` over codes created in the last 10 minutes (`CODE_TTL_MINUTES`). At 5 or more it returns `CODE_EXPIRED` with the message "Too many wrong codes. Wait 10 minutes, then send a new code." and logs `view_value denied`. Asking for a new code no longer resets the count. This needed no schema change.
+
+### Nits
+- `formatDuration` now lives only in `lib/tests/index.ts`. It took the component copy's rounding and clamping at 0, so nothing renders differently. `components/format.ts` re-exports it, so no import changed.
+- Removed the double blank lines from `lib/test-data.ts`; no other source file had any.
+- `listTestTypes` is kept until the lead decides whether ordering is descoped.
+
+### Tests: `lib/test-data.test.ts` (new, 14)
+Clerk, `next/navigation` and Prisma are mocked at the boundary. The Prisma mock is in memory and returns only the top-level fields in `select`.
+
+| Group | Tests |
+|---|---|
+| Value select split | receptionist `getPatientTests` and accounts `getBilling` select no `value`/`unit`/`referenceLow`/`referenceHigh` and return no value. The assigned doctor's select has them, the value is shown, and it is logged `view_value allowed` |
+| `revealResult` | wrong code → `CODE_INVALID`, attempts +1, `denied`; right code shows once, a second use → `CODE_EXPIRED`; 5 wrong attempts use up a code; **3 + 2 wrong attempts across two codes lock a third, correct code**; attempts older than 10 min no longer count; a doctor is `FORBIDDEN` before any code check |
+| `moveTest` | receptionist → `FORBIDDEN`, no `TestEvent`, exactly one `denied` row; assigned nurse collects → one `TestEvent` (paid → sample_collected) and exactly one `allowed` row; Paid → Verified → `INVALID_TRANSITION`, logged `denied`; Paid with no payment method → `VALIDATION`, logged `denied`; release → one `release_to_patient allowed` row; unknown id → `not_found` row with null ids |
+
+Red first:
+- `moveTest` receptionist: threw `AccessDenied` from `requirePatient` after logging.
+- D42 lock: `expected { ok: true … } to match { ok: false, error: 'CODE_EXPIRED' }`.
+
+The other `moveTest` cases passed as soon as the first fix landed. Against the old code they would have logged `allowed`, or nothing for the unknown id. The select-split and other reveal tests describe existing behaviour. I checked that they can fail: making `getBilling` select value columns turns the accounts test red.
+
+Not tested: the lost-race branch (`updateMany` count 0). It takes the same logging path as the other failures.
+
+### #14 evidence: real denied rows from Neon
+`scripts/live/denied-evidence.check.ts`. Run it with `npx vitest run -c scripts/live/vitest.config.ts scripts/live/denied-evidence.check.ts`.
+- Only Clerk is stubbed: a receptionist, `user_evidence_receptionist`.
+- It reads a seeded test's value through `requirePatient(…,'value')`, then tries `moveTest(…,'released_to_patient')` and checks that the test did not move.
+- It prints the `AccessLog` rows it wrote. The output is in `docs/handoffs/NIM-1/screens/accesslog-denied-evidence.txt`:
+```
+{"id":"cmx1180ef0000vsizs4mu1l07","at":"2026-11-28T23:19:06.759Z","actorUserId":"user_evidence_receptionist","actorRole":"receptionist","patientId":"pat00017etjyrr4","labTestId":"lab002ei8liwao","action":"view_value","outcome":"denied"}
+{"id":"cmx1183p00001vsizcg4sndqo","at":"2026-11-28T23:19:11.028Z","actorUserId":"user_evidence_receptionist","actorRole":"receptionist","patientId":"pat00017etjyrr4","labTestId":"lab002ei8liwao","action":"release_to_patient","outcome":"denied"}
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+```
+Each run adds two more append-only rows as that actor (synthetic ids only). An earlier run with a wrong assertion (it expected `change_step` for the release attempt) also wrote two rows.
+
+### Output
+```
+> npm test
+ Test Files  16 passed (16)
+      Tests  220 passed (220)
+> npx tsc --noEmit
+(no output, exit 0)
+```
+
+### Open questions (added)
+12. **Lock wording:** the per-test lock reuses `CODE_EXPIRED`, with its own message, because the contract has no lock error code. UX to confirm the copy, or add a `CODE_LOCKED` code.
+13. **Design wording:** 02-design §3 says `moveTest` calls `requirePatient(…,'move')`. It now uses `relationshipTo` + `decide` + `recordAccess` so that it writes one row with the true outcome. The architect should update the design line.

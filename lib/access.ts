@@ -84,7 +84,8 @@ export async function requireNeed(need: Need): Promise<Viewer> {
   return viewer;
 }
 
-async function relationshipTo(viewer: Viewer, patient: { id: string; clerkUserId: string | null }): Promise<Relationship> {
+// Writes no log: a caller that uses it directly (moveTest) logs the outcome itself, once.
+export async function relationshipTo(viewer: Viewer, patient: { id: string; clerkUserId: string | null }): Promise<Relationship> {
   const self = viewer.role === "patient" && patient.clerkUserId === viewer.userId;
   let assigned = false;
   if (viewer.role === "doctor" || viewer.role === "nurse") {

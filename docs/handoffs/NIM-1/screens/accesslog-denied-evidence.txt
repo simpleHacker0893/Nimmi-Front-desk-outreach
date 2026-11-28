@@ -1,0 +1,17 @@
+
+ RUN  v3.2.7 C:/Users/USER/Desktop/builds/Nimmi
+
+ ✓ scripts/live/denied-evidence.check.ts > denied reads are recorded in AccessLog (#14) > a receptionist reading a result value is denied 606ms
+ ✓ scripts/live/denied-evidence.check.ts > denied reads are recorded in AccessLog (#14) > a receptionist moving a test is refused, and the test does not move 4659ms
+stdout | scripts/live/denied-evidence.check.ts > denied reads are recorded in AccessLog (#14) > prints the AccessLog rows written by these attempts
+AccessLog rows written by user_evidence_receptionist since 2026-11-28T23:19:02.483Z:
+{"id":"cmx1180ef0000vsizs4mu1l07","at":"2026-11-28T23:19:06.759Z","actorUserId":"user_evidence_receptionist","actorRole":"receptionist","patientId":"pat00017etjyrr4","labTestId":"lab002ei8liwao","action":"view_value","outcome":"denied"}
+{"id":"cmx1183p00001vsizcg4sndqo","at":"2026-11-28T23:19:11.028Z","actorUserId":"user_evidence_receptionist","actorRole":"receptionist","patientId":"pat00017etjyrr4","labTestId":"lab002ei8liwao","action":"release_to_patient","outcome":"denied"}
+
+ ✓ scripts/live/denied-evidence.check.ts > denied reads are recorded in AccessLog (#14) > prints the AccessLog rows written by these attempts 291ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  02:19:01
+   Duration  10.64s (transform 136ms, setup 0ms, collect 4.49s, tests 5.56s, environment 0ms, prepare 143ms)
+
