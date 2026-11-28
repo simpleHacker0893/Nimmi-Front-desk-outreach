@@ -130,6 +130,7 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 | D50 | **One-click demo access:** the landing page has one card per role. Clicking a card signs in as that role's demo account through a Clerk sign-in token. The server only issues tokens for the 7 allowlisted demo accounts, and only while `DEMO_MODE=true`. This is acceptable because all data is synthetic; turn it off for any real deployment. |
 
 | D51 | **Palette follows Guru Nanak Hospital's website** (`gurunanakhospital.co.ke/css/style.css`): brand blue `#0621b4` is the primary/accent, gold `#f4cf16` is the current-step highlight (darkened to `#8a6d00` on light surfaces), navy `#012758` for bands, surface `#f2f3f5`, ink `#19232b`. Muted text is darker than the site's `#757f95`, which fails WCAG AA. All token pairs are ≥ 4.5:1 in light and dark. Their fonts (Roboto/Yantramanav) are **not** adopted; Atkinson Hyperlegible stays for legibility of codes and IDs. |
+| D52 | **Brand tokens replaced by the founder-supplied Guru Nanak set** (`--gnh-*`, supersedes D51 values): blue `#1237D4` (strong `#092AB8`, light `#2D68F5`), yellow `#FFCC00`, background `#F7F9FC`, text `#172033`, secondary `#526176`. AA adjustments: secondary text replaces `--gnh-text-muted` (4.0:1); old-flag text darkened from `#B7791F` (3.4:1) to `#9A5D00`; yellow is only a fill with an ink edge/text (1.5:1 on white). Dark mode is kept, derived from the same hues. |
 
 ## Research findings that constrain the design
 

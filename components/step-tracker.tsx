@@ -73,7 +73,7 @@ function Marker({ state, alert }: { state: "done" | "current" | "todo"; alert: b
     );
   if (state === "current")
     return (
-      <span className={`grid size-6 shrink-0 place-items-center rounded-full border-2 ${alert ? "border-sentback" : "border-step-current"}`}>
+      <span className={`grid size-6 shrink-0 place-items-center rounded-full border-2 ${alert ? "border-sentback" : "border-ink"}`}>
         <span className={`size-2.5 rounded-full ${alert ? "bg-sentback" : "bg-step-current"}`} />
       </span>
     );

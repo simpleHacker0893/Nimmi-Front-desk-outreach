@@ -4,35 +4,58 @@
 :root {
   color-scheme: light dark;
 
-  /* Co-brand with Guru Nanak Hospital: values from gurunanakhospital.co.ke/css/style.css (theme, theme2, footer). */
-  --brand-blue: #0621b4;
-  --brand-gold: #f4cf16;
-  --brand-navy: #012758;
+  /* Guru Nanak Hospital brand tokens (founder-supplied; approximations until official guidelines arrive). */
+  --gnh-brand-blue: #1237d4;
+  --gnh-brand-blue-strong: #092ab8;
+  --gnh-brand-blue-light: #2d68f5;
+  --gnh-brand-yellow: #ffcc00;
+  --gnh-background: #f7f9fc;
+  --gnh-surface: #ffffff;
+  --gnh-surface-muted: #eff4fa;
+  --gnh-border: #dce4ef;
+  --gnh-text: #172033;
+  --gnh-text-secondary: #526176;
+  --gnh-success: #16845b;
+  --gnh-success-bg: #e8f6ef;
+  --gnh-warning-bg: #fff7e5;
+  --gnh-danger: #c62828;
+  --gnh-danger-bg: #fdecec;
+  --gnh-info-bg: #eaf2ff;
+  --gnh-brand-gradient: linear-gradient(135deg, var(--gnh-brand-blue), var(--gnh-brand-blue-light));
+  --gnh-shadow-brand: 0 8px 24px rgb(18 55 212 / 0.12);
 
-  --surface: light-dark(#f2f3f5, #0a1428);
-  --surface-raised: light-dark(#ffffff, #111d36);
-  --surface-sunken: light-dark(#e8eaee, #070f20);
-  --ink: light-dark(#19232b, #f5faff);
-  /* Darker than the site's #757f95 body text, which fails WCAG AA on white. */
-  --muted: light-dark(#5a6478, #a9b4c8);
-  --line: light-dark(#dfe2e8, #24324d);
-  --line-strong: light-dark(#8a93a6, #6b7894);
+  --brand-blue: var(--gnh-brand-blue);
+  --brand-gold: var(--gnh-brand-yellow);
+  --brand-navy: var(--gnh-brand-blue-strong);
 
-  --accent: light-dark(var(--brand-blue), #8fa2ff);
-  --accent-ink: light-dark(#ffffff, #0a1428);
-  --accent-soft: light-dark(#e6e9fb, #1a2a66);
+  --surface: light-dark(var(--gnh-background), #0b1226);
+  --surface-raised: light-dark(var(--gnh-surface), #121b36);
+  --surface-sunken: light-dark(var(--gnh-surface-muted), #080d1c);
+  --ink: light-dark(var(--gnh-text), #f5f8ff);
+  /* Supplied --gnh-text-muted (#718096) is 4.0:1 on white, below AA; secondary text is used instead. */
+  --muted: light-dark(var(--gnh-text-secondary), #a9b4c8);
+  --line: light-dark(var(--gnh-border), #24304d);
+  --line-strong: light-dark(#718096, #6b7894);
+
+  --accent: light-dark(var(--gnh-brand-blue), #8fa6ff);
+  --accent-strong: light-dark(var(--gnh-brand-blue-strong), #b3c2ff);
+  --accent-ink: light-dark(#ffffff, #0b1226);
+  --accent-soft: light-dark(var(--gnh-info-bg), #1a2a66);
 
   --step-done: var(--accent);
-  /* Gold is the hospital's second colour; the darker tone keeps text contrast on light surfaces. */
-  --step-current: light-dark(#8a6d00, var(--brand-gold));
-  --step-todo: light-dark(#8a93a6, #6b7894);
+  /* Yellow is 1.5:1 on white, so it is only ever a fill with an ink edge or ink text. */
+  --step-current: var(--gnh-brand-yellow);
+  --step-todo: light-dark(#718096, #6b7894);
 
-  --old: light-dark(#b54708, #fdb022);
-  --old-soft: light-dark(#fef0e6, #3d2410);
+  /* Supplied --gnh-warning (#b7791f) is 3.4:1 as text; darkened for text on its own background. */
+  --old: light-dark(#9a5d00, #fdb022);
+  --old-soft: light-dark(var(--gnh-warning-bg), #3d2410);
   --missing: light-dark(#6941c6, #b9a6ff);
   --missing-soft: light-dark(#f1edfb, #2a1f4d);
-  --sentback: light-dark(#c01048, #ff8fab);
-  --sentback-soft: light-dark(#fdeaf0, #3d1020);
+  --sentback: light-dark(var(--gnh-danger), #ff8fab);
+  --sentback-soft: light-dark(var(--gnh-danger-bg), #3d1020);
+  --ok: light-dark(var(--gnh-success), #5fd3a0);
+  --ok-soft: light-dark(var(--gnh-success-bg), #0f3326);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -49,6 +72,9 @@
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-strong);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
   --color-step-done: var(--step-done);
   --color-step-current: var(--step-current);
   --color-step-todo: var(--step-todo);
@@ -86,7 +112,7 @@ html { scrollbar-color: var(--line-strong) transparent; }
   body:has(#tabbar) main { padding-bottom: 5.5rem; }
 }
 
-dialog::backdrop { background: rgb(1 39 88 / 0.45); }
+dialog::backdrop { background: rgb(9 42 184 / 0.35); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
