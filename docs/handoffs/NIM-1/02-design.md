@@ -56,7 +56,7 @@ export type TestFacts = { step: TestStep; stepEnteredAt: Date; createdAt: Date; 
   tatMinutes: number; sensitive: boolean; visit: { type: 'outpatient'|'inpatient'|'emergency'; endedAt: Date | null };
   sentBackReason: string | null };
 export type TestStatus = { step: TestStep; minutesInStep: number; flag: 'ok'|'old'|'missing';
-  minutesLate: number | null; expectedReadyAt: Date | null; chase: Chase; line: { en: string; sw: string } };
+  minutesLate: number | null; expectedReadyAt: Date | null; chase: Chase; line: string };   // English only (D44)
 computeStatus(t: TestFacts, testName: string, now: Date): TestStatus
 checkMove(i: { role: Role; rel: Relationship; from: TestStep; to: TestStep; reason?: string; value?: string;
   paymentMethod?: string; sensitive: boolean; confirmSensitive?: boolean }): { ok: true } | { ok: false; error: ErrorCode }
@@ -64,7 +64,7 @@ checkMove(i: { role: Role; rel: Relationship; from: TestStep; to: TestStep; reas
 **Clocks** (domain §3, D29; constants in this module): `ordered` 30 min (chase cash office); `paid` and `sent_back` 30 min (chase lab); `sample_collected` + `in_analysis` share one clock from `sampleCollectedAt`, length `tatMinutes` (chase lab); `released_to_doctor` 24 h if routine (chase doctor), no clock if sensitive; `verified` is transient; `released_to_patient` and `cancelled` have none. `old` = elapsed > clock, `minutesLate` = elapsed − clock.
 **Missing** (domain §4) beats old: step ∈ {`ordered`, `paid`, `sent_back`} and (`visit.endedAt` is set, or the visit is not outpatient and `now − createdAt > 24 h`). Never `cancelled`.
 **expectedReadyAt:** `sampleCollectedAt + tat` once collected; before that `now + remaining pre-collection clocks + tat`; null from `verified` on.
-**Lines:** `statusLine` returns the EN/SW strings from `03-ux.md` §3 ("Step copy", plus the "+ Old" / "+ Missing" suffix rows). UX owns the wording; this module owns which line applies.
+**Lines:** `statusLine` returns the English string (D44: no Kiswahili in code or UI) from `03-ux.md` §3 ("Step copy", plus the "+ Old" / "+ Missing" suffix rows). UX owns the wording; this module owns which line applies.
 
 ## 3. Contract
 ```ts
@@ -99,7 +99,7 @@ type ErrorCode = 'UNAUTHENTICATED'|'FORBIDDEN'|'NOT_FOUND'|'VALIDATION'|'INVALID
 | `requestResultCode` | `{ labTestId }` | `{ simulatedCode: string; expiresAt: string }` (6 digits, stored hashed, 10 min, logged `issue_result_code`; shown on screen per D30) | FORBIDDEN (not self, or not released), NOT_FOUND |
 | `revealResult` | `{ labTestId; code }` | `{ text; unit: string \| null }`, logged `view_value` | CODE_INVALID, CODE_EXPIRED, FORBIDDEN |
 
-Send-back and cancel are `moveTest` with `to: 'sent_back'` / `'cancelled'` and a `reason`. One action, one rule table: fewer things for the frontend to learn. `moveTest` runs in one Prisma transaction: re-read the test, `requirePatient(…,'move')`, `checkMove`, update `LabTest`, insert `TestEvent`(s), insert `AccessLog` `change_step` (or `release_to_patient`). The client sends only an id and the change; role and relationship always come from the session (server-actions guide, "Security").
+Send-back and cancel are `moveTest` with `to: 'sent_back'` / `'cancelled'` and a `reason`. One action, one rule table: fewer things for the frontend to learn. `moveTest` re-reads the test, loads the viewer's relationship with `relationshipTo` (exported from `lib/access.ts`; it writes no log), runs `decide(role,'move',rel)` and `checkMove`, applies the update (`LabTest` + `TestEvent`(s)) conditionally, and then writes **one** `AccessLog` row through `recordAccess` with the true outcome: `allowed` only when the move was applied; FORBIDDEN, INVALID_TRANSITION, VALIDATION, CONFIRM_REQUIRED and a lost race are `denied`; an unknown `labTestId` is `not_found` with null ids. The action is `release_to_patient` for a release and `change_step` for every other move. (Changed after the S4 review, must-fix 3: it used to call `requirePatient(…,'move')`, which logged `allowed` before `checkMove` ran.) The client sends only an id and the change; role and relationship always come from the session (server-actions guide, "Security").
 
 ## 4. Step-transition rules (`checkMove`)
 | From → to | Who | Extra rule |
@@ -172,7 +172,7 @@ sequenceDiagram
   A->>DB: AccessLog(view_status, allowed)
   TD->>DB: LabTests (select without value) + TestType + Visit + last sent_back reason
   TD->>T: computeStatus(facts, name, now) per test
-  T-->>TD: step, minutesInStep, flag, expectedReadyAt, chase, line {en, sw}
+  T-->>TD: step, minutesInStep, flag, expectedReadyAt, chase, line (English)
   TD-->>P: TestCard[] with value {state:'absent'}
   P-->>R: "Full blood count · In analysis 1 h 25 min · ⚠ Old · 25 min over · Chase: Lab"
 ```

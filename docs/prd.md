@@ -1,6 +1,6 @@
 # PRD: Nimmi, "Where's my result?"
 
-_Version 0.1, 2026-11-29. Owner: the founder. Status: **draft, waiting for the role choice (§4)**. Background: `domain-knowledge.md`. Vocabulary: `CONTEXT.md`._
+_Version 0.1, 2026-11-29. Owner: the founder. Status: **approved; roles settled by D28–D32** (§4). Later decisions override the text below where they differ: see `design-decisions.md`. Background: `domain-knowledge.md`. Vocabulary: `CONTEXT.md`._
 
 ## 1. Summary
 
@@ -26,13 +26,12 @@ Booking requests, health-camp follow-up, triage, beds, pharmacy, radiology, What
 | **Wanjiru, receptionist** | Answer a queue of "where's my result?" questions quickly | Types "Otieno", picks the right patient, says "your FBC is in analysis, ready in about 20 minutes" |
 | **Dr. Kamau, doctor** | See results for their own patients; release them | Sees the new results waiting for review, opens one, and releases it to the patient |
 | **Achieng, lab technologist** | Move tests through the bench quickly; reject bad samples | Scans or clicks the next step; records values; sends back a haemolysed sample with a reason |
-| **Mr. Patel, lab supervisor** | Verify, and keep turnaround time under control | Verifies the results queue; sees which tests are overdue on the bench |
 | **Baraka, patient** | Know where his test is without queueing at reception | Opens Nimmi on his phone, sees "Sample collected → in analysis", and the value once the doctor releases it |
-| **Account manager (IT)** | Give staff the right role | Creates accounts and assigns roles; never sees a patient |
+| **Mwangi, accounts officer** | Clear the billing gate quickly | Marks a test paid with the payment method; sees the price, never a result (D31) |
 
-## 4. Roles and access (**decision needed: pick an option**)
+## 4. Roles and access (settled: D28–D32)
 
-See the options in `design-decisions.md` round 6. The recommended option is **B**. Its access matrix:
+The options are in `design-decisions.md` round 6; the settled roles are below (D28 option A behaviour for the lab: the technician also verifies, no supervisor). The enforced matrix is in `handoffs/NIM-1/02-design.md` §2. Access matrix:
 
 | Role | Which patients | Identity shown | Test status + flags | Result value | Can do |
 |---|---|---|---|---|---|
@@ -58,7 +57,7 @@ Story IDs are used in tickets (`docs/tickets/`). **MVP** = needed for the 4-hour
 | E1-S1 | As a staff member, I sign in and land on the view for my role | Given a Clerk user with role `receptionist`, when they sign in, then they see the reception view and no doctor or lab menus |
 | E1-S2 | As the hospital, I want every patient-data read checked on the server | Given a receptionist, when they request a result value through any route, then they get 403 and an access-log entry `denied` |
 | E1-S3 | As the data protection officer, I want every access logged | Given any view of a patient's tests, then the access log has who, when, patient, what and outcome |
-| E1-S4 | As an account manager, I assign roles without seeing patients | Given the account-manager role, then every patient route returns 403 |
+| E1-S4 | As the hospital, I manage staff roles outside Nimmi, so no admin role sees patients | Roles are assigned in the Clerk dashboard (D31, D27). Given a user with no role or an unknown role, then every patient route returns 403 |
 
 ### E2: Test tracking core (MVP)
 | ID | Story | Acceptance criteria |
@@ -67,7 +66,7 @@ Story IDs are used in tickets (`docs/tickets/`). **MVP** = needed for the 4-hour
 | E2-S2 | As staff, every step change is recorded as an event | Each step change stores who, when and the from/to steps; the history is never edited |
 | E2-S3 | As the system, I flag old tests | Given a test in a step longer than its TAT (domain §3), then it shows ⚠ overdue with how long it is late |
 | E2-S4 | As the system, I flag missing tests | Given an outpatient test still at *Ordered*/*Paid* at the end of the visit, then it shows ❓ missing |
-| E2-S5 | As a lab technologist, I send a test back with a reason | Given a rejected sample, when sent back with the reason "haemolysed", then the test returns to *Paid* (awaiting recollection) and the reason shows on its timeline |
+| E2-S5 | As a lab technologist, I send a test back with a reason | Given a rejected sample, when sent back with the reason "haemolysed", then the test rests at *Sent back* with the reason on its timeline, and returns to *Sample collected* once the sample is retaken; a sent-back test that is never retaken counts as missing (D38) |
 
 ### E3: Reception "Where's my result?" (MVP, **the demo's hero**)
 | ID | Story | Acceptance criteria |
@@ -75,7 +74,7 @@ Story IDs are used in tickets (`docs/tickets/`). **MVP** = needed for the 4-hour
 | E3-S1 | As a receptionist or nurse, I find a patient by name, phone, national ID, SHA number or patient code | Search returns matching patients with enough identity to tell same-name patients apart: age, last 4 digits of the phone, national ID and SHA number |
 | E3-S5 | As a receptionist or nurse, I scan the patient's QR code to open them instantly | Scanning the code (camera) or typing it opens that patient's tests directly; an unknown or revoked code shows "not found" and is logged |
 | E3-S2 | As a receptionist, I see each test's latest step and its age | Shows the test name, current step, time in step, and expected-ready time. **No values** |
-| E3-S3 | As a receptionist, I see what to tell the patient | A plain-language line per test in English and Kiswahili ("Sample imechukuliwa, inachambuliwa") |
+| E3-S3 | As a receptionist, I see what to tell the patient | A plain-language line per test, in English only (D44: no Kiswahili in code or UI; Kiswahili moves to the voice agent, D45) |
 | E3-S4 | As a receptionist, I see the hospital-wide list of old and missing tests | A worklist sorted by how late each test is, with the department to chase |
 
 ### E4: Lab workbench (MVP)
@@ -83,7 +82,7 @@ Story IDs are used in tickets (`docs/tickets/`). **MVP** = needed for the 4-hour
 |---|---|---|
 | E4-S1 | As a lab technologist, I see my bench queue | Tests at Paid, Sample collected or In analysis, oldest first, with overdue flags |
 | E4-S2 | As a lab technologist, I advance a test by one step with one action | Collect → In analysis → value entry |
-| E4-S3 | As a lab supervisor, I verify results | Verify moves the test to *Verified* and *Released to doctor* |
+| E4-S3 | As a lab technologist, I verify results (no separate supervisor in the proof of concept, D28) | Verify moves the test to *Verified* and *Released to doctor* |
 
 ### E5: Doctor results (MVP)
 | ID | Story | Acceptance criteria |
@@ -94,7 +93,7 @@ Story IDs are used in tickets (`docs/tickets/`). **MVP** = needed for the 4-hour
 ### E6: Patient portal (MVP-lite)
 | ID | Story | Acceptance criteria |
 |---|---|---|
-| E6-S1 | As a patient, I see my tests and where each one is | A step tracker per test, plain-language status in English and Kiswahili |
+| E6-S1 | As a patient, I see my tests and where each one is | A step tracker per test, with a plain-language status line in English only (D44) |
 | E6-S2 | As a patient, I see a released value after an SMS code | The value is hidden until the doctor releases it; the code is **simulated** in the proof of concept (shown on screen, logged) |
 
 ### E7: Synthetic data and demo (MVP)
@@ -113,7 +112,7 @@ flowchart LR
   A --> V[Supervisor: verified]
   V --> RD[Released to doctor]
   RD --> RP[Doctor releases to patient]
-  P -. sample rejected .-> SB[Sent back: recollect]
+  P -. sample rejected .-> SB[Sent back: rests until retaken]
   SB --> P
   D -. withdrawn .-> X[Cancelled]
 ```
@@ -130,7 +129,7 @@ flowchart LR
 
 1. **Baraka's FBC is late.** Baraka asks at reception at 11:40. Wanjiru searches "Baraka", finds two patients with that name, and picks the one aged 34. She sees "FBC, in analysis for 1 h 25 min ⚠ overdue 25 min, chase: Lab". She calls the lab. Achieng verifies it, and Dr. Kamau sees it and releases it. Baraka's phone shows the value after the SMS code.
 2. **The missing urinalysis.** The reception worklist shows ❓ for a urinalysis that was paid at 08:10 but never collected. Wanjiru calls the patient, who left without giving a sample.
-3. **The haemolysed sample.** Achieng sends a sample back with the reason "haemolysed". The test returns to recollection. Reception sees "Sample needs to be retaken" in English and Kiswahili.
+3. **The haemolysed sample.** Achieng sends a sample back with the reason "haemolysed". The test rests at *Sent back* until the sample is retaken (D38). Reception sees, in English, that the sample needs to be retaken (D44).
 4. **Privacy holds.** The receptionist tries to open a value and gets 403. The access log shows the denied attempt.
 
 ## 8. Metrics (shown in the demo)
@@ -142,6 +141,4 @@ flowchart LR
 1. Radiology on the same lifecycle. 2. Real SMS through Africa's Talking. 3. Booking requests and health-camp follow-up (Track 2's other problems). 4. Registration, patient code cards, triage suggestion, beds. 5. Integration with the lab system and EMR over FHIR R4 (ADR 0001). 6. Kenyan data residency and compliance before real data.
 
 ## 10. Open questions
-- The role option (§4): **blocking**.
-- Confirm the TAT table and the "missing" rule (domain §3–4), or accept them as proof-of-concept assumptions.
-- Patient sign-in: Clerk with a phone code, or a demo magic link?
+None blocking. Settled since this draft: roles (D28–D32), the TAT table and "missing" rule as proof-of-concept assumptions (D29), patient sign-in with an email or phone one-time code through Clerk (D35).
