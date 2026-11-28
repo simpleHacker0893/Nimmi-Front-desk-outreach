@@ -207,3 +207,13 @@ model ResultCode {
 
   @@index([labTestId, createdAt])
 }
+
+/// D53: a hospital asking to pilot Nimmi, from the public landing page. Contacts only, never patient data.
+model PilotRequest {
+  id           String   @id @default(cuid())
+  hospitalName String
+  contactName  String
+  phone        String
+  email        String?
+  createdAt    DateTime @default(now())
+}

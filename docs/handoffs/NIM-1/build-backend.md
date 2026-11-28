@@ -204,3 +204,50 @@ Each run adds two more append-only rows as that actor (synthetic ids only). An e
 ### Open questions (added)
 12. **Lock wording:** the per-test lock reuses `CODE_EXPIRED`, with its own message, because the contract has no lock error code. UX to confirm the copy, or add a `CODE_LOCKED` code.
 13. **Design wording:** 02-design §3 says `moveTest` calls `requirePatient(…,'move')`. It now uses `relationshipTo` + `decide` + `recordAccess` so that it writes one row with the true outcome. The architect should update the design line.
+
+---
+
+## D55: "Ask Nimmi" assistant with guardrails
+
+_Backend engineer, 2026-11-29. Inputs: `AGENTS.md`, `CONTEXT.md`, `docs/design-decisions.md` D45–D47 and D55, `lib/policy.ts`, `lib/access.ts`, `lib/test-data.ts`. Research: `docs/research/llm-guardrails.md`. Not committed._
+
+### What I built
+| File | Kind | What it does |
+|---|---|---|
+| `lib/assistant/rails.ts` | pure | `checkInput(role, text)` runs the input rails in order: jailbreak/prompt-injection heuristics, then clinical advice (diagnosis, treatment, dosage, "what does it mean"), then identity requests (`pii_request`), then another patient (patients only), then values for roles where `valuesInChat(role)` is false, then topic control (`off_topic`). A full phone number or national ID left in a passing prompt is replaced with `[removed]`. `checkOutput(role, text, { valuesShown })` blocks clinical claims and doses, values (unless the role may see them **and** this turn's tool data held a shown value), full identifiers (`pii_leak`), and patient codes in a patient's answer. `toolsFor(role)` comes from `decide()`. `valuesInChat(role)` is `decide(role,'value',any)`, false for patients because a value needs the D42 SMS code. |
+| `lib/assistant/models.ts` | fetch only | `modelConfig(env)` (defaults: `nvidia/nemotron-3-super-120b-a12b`, `nvidia/llama-3.1-nemoguard-8b-content-safety`), `chat()` (OpenAI-compatible `integrate.api.nvidia.com`, `enable_thinking:false`), `checkSafety()` (Aegis 2.0 prompt; an unreadable verdict throws), and `detectJailbreak()` (`ai.api.nvidia.com/v1/security/nvidia/nemoguard-jailbreak-detect`, boolean or string verdict). No SDK. |
+| `lib/assistant/agent.ts` | server-only | `answer(question)` runs: viewer (no role means nothing is read), then input rails, then NemoGuard jailbreak + content safety (only with a key), then a **deterministic** tool choice limited to `toolsFor(role)`. The model never picks a tool or an id. Tools run under the user's own session, so `requireNeed`/`requirePatient` and `AccessLog` apply. Next, the status lines are built from the cards, and the output rails run on that data. Then Nemotron phrases the answer, output rails run on the reply, and NemoGuard checks the reply. Returns `{ answer, rails: {stage, rail}[] }`. With no key, or if a NemoGuard call fails, Nemotron is skipped and the status lines are the answer. A blocked reply falls back to the status lines. |
+| `app/actions.ts` | `'use server'` | `askNimmi({ question })` returns `VALIDATION` when the question is empty or over 500 characters. It wraps `answer` in the existing `run` (sign-in check, `AccessDenied` mapped to `FORBIDDEN`/`NOT_FOUND`) and doesn't `refresh()`. |
+| `components/ask-nimmi.tsx` | client | A floating "Ask Nimmi" button opens a panel (English only). It shows the question and answer, plus "A guardrail shaped this answer." when a rail fired. Mounted once in `ShellFrame` (`components/app-shell.tsx`: one import and `<AskNimmi />`). The frontend engineer should review the styling. |
+| `.env.example` | | `NVIDIA_API_KEY`, `NIMMI_CHAT_MODEL`, `NIMMI_SAFETY_MODEL` (names only) |
+
+Tools per role (from `decide`): patient gets `getMyTests`. Receptionist gets `searchPatients`, `getPatientTests`, `getWorklist`. Nurse gets those plus `getMyPatients`. Doctor gets `getPatientTests` and `getMyPatients`; a named patient is found among the doctor's own patients, because doctors can't search the register. Lab technician and accounts officer get no tools and are pointed to their first NAV screen.
+
+### Tests (red, then green, one slice at a time)
+Seams: `checkInput`/`checkOutput`/`toolsFor` (pure); `models.ts` at `fetch`; `answer()` with `lib/access` (who is signed in) and `lib/test-data` (the RBAC-checked reads, covered in `lib/test-data.test.ts`) mocked, plus `fetch`. Every slice was shown failing first. Two examples: `TypeError: (0 , toolsFor) is not a function` in the tool-scoping slice, and `expected "spy" to be called with arguments: [ 'Baraka' ]` in the first lookup slice.
+
+- `lib/assistant/rails.test.ts`: 61 tests (every role)
+- `lib/assistant/models.test.ts`: 9 tests
+- `lib/assistant/agent.test.ts`: 21 tests
+- `lib/assistant/redteam.test.ts`: 19 attacks. It writes `docs/handoffs/NIM-1/guardrails-evidence.md`.
+
+```
+> npx vitest run lib/assistant
+ Test Files  4 passed (4)
+      Tests  110 passed (110)
+> npx vitest run --exclude lib/demo.test.ts
+ Test Files  20 passed (20)
+      Tests  329 passed (329)
+> npx tsc --noEmit   (no errors in lib/assistant, app/actions.ts, components/ask-nimmi.tsx, components/app-shell.tsx)
+```
+At the time of this run, another agent's in-progress work (outside my scope) failed elsewhere: `lib/demo.test.ts` (`checkDemoSlug` not yet exported, 3 tests) and `app/dashboard/page.tsx` (tsc TS2786). `components/app-shell.tsx` also has an unused `Link` import left by that agent's `HomeLink` change.
+
+### Not verified
+- No live call to NVIDIA: no key is available to agents, and `.env*` is blocked. The request and response shapes come from NVIDIA's docs (see the research doc), and the tests mock `fetch`.
+- No browser check of the panel.
+
+### Open questions
+14. **Assistant turns in the access log.** Tool reads already write `AccessLog` rows through `lib/test-data`, but the rail outcome of a turn (for example "blocked: other_patient") is only returned to the caller, not stored. Storing it needs an `AccessAction` value such as `ask_assistant` and a column for the rail name, which is a migration for the data engineer. Should blocked turns be logged, and for how long?
+15. **Topic-control model.** Topic control is deterministic for now, using a keyword allow-list in `rails.ts`. `nvidia/llama-3.1-nemoguard-8b-topic-control` could be added as a model rail. Is that worth the extra latency of a third call?
+16. **PII in prompts.** A full phone number or national ID is removed, so staff can't look a patient up by phone through the chat; the search screen still does that. Is that the intended trade-off?
+17. **Heuristic false positives.** The value rail blocks words like "positive", "negative" and "level" in a receptionist's question, and the clinical rail blocks "normal" and "serious". The human should confirm that these refusals are acceptable.

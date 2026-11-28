@@ -1,10 +1,12 @@
 import { SignOutButton, UserButton } from "@clerk/nextjs";
-import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { getViewer } from "@/lib/access";
 import { NAV, type Role } from "@/lib/policy";
+import { AskNimmi } from "./ask-nimmi";
 import { NimmiLogo } from "./nimmi-logo";
+import { HomeLink } from "./home-link";
 import { ROLE_LABEL } from "./role-label";
+import { WelcomeToast } from "./welcome-toast";
 import { MenuButton, ShellProvider, Sidebar, ThemeToggle } from "./shell";
 
 export function ShellFrame({ menu, user, sidebar, children }: { menu: ReactNode; user: ReactNode; sidebar: ReactNode; children: ReactNode }) {
@@ -15,18 +17,20 @@ export function ShellFrame({ menu, user, sidebar, children }: { menu: ReactNode;
       </a>
       <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-raised px-2 sm:px-4">
         {menu}
-        <Link href="/" aria-label="Nimmi, home" className="rounded px-2"><NimmiLogo lockup={false} /></Link>
+        <HomeLink className="px-2"><NimmiLogo className="h-8" /></HomeLink>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {user}
           <ThemeToggle />
         </div>
       </header>
+      <Suspense><WelcomeToast /></Suspense>
       <div className="flex flex-1">
         {sidebar}
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-8">
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
+      <AskNimmi />
     </ShellProvider>
   );
 }

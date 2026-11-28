@@ -9,14 +9,14 @@ export function useToast() {
 }
 
 // Lives above the rows, because a row that just moved on is removed by the refresh.
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, duration = 6000 }: { children: ReactNode; duration?: number }) {
   const [message, setMessage] = useState("");
   const show = useCallback((m: string) => setMessage(m), []);
   useEffect(() => {
     if (!message) return;
-    const t = setTimeout(() => setMessage(""), 6000);
+    const t = setTimeout(() => setMessage(""), duration);
     return () => clearTimeout(t);
-  }, [message]);
+  }, [message, duration]);
   return (
     <ToastContext value={show}>
       {children}

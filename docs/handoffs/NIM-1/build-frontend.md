@@ -253,3 +253,38 @@ All screens were taken after the brand-colour token change.
 - The GitHub MCP server didn't connect; `gh issue view` worked.
 - Port 3220 was not usable (see above). I did not stop the other agent's server.
 - The permission system refused removing the two `_shared` stubs.
+
+# Sprint S3: landing, demo access, onboarding, pilot requests (#19 #20 #21 #22, D48–D53, D56)
+
+_Frontend engineer, 2026-11-29. Mid-run direction from the lead was folded in: Guru Nanak brand tokens, the reference-ad layout language, the header/footer and hero critiques, the logo, toasts, and the /demo page._
+
+## What was built
+- **Landing `/`** (`app/page.tsx`, `app/(public)/_landing/*`): sticky header (logo left, nav in the true centre on a 3-column grid, Sign in / Try the demo on the right; a native `<dialog>` menu under 768 px). Hero on a 12-column grid (7/5): one eyebrow with a green-to-red ECG line, the H1 "Where's my result?", one sentence, and Try the demo + How it works. A greyscale stethoscope and tube sit beside a step-tracker card whose current step is the one yellow focal point. Then: What changes at the desk, How it works (7 steps + Old/Missing), Who it helps, Privacy by design (step/value matrix, every view logged, no admin, "Confidential test"), labelled scenarios ("Scenario — not a real quote", plus "Pilot feedback will appear here."), Try the demo cards, FAQ, For hospitals (pilot form), and the footer (3 columns + a synthetic-data bar). No invented metrics, quotes or logo.
+- **Demo access** (`lib/demo.ts`): `DEMO_ACCOUNTS` (7 allowlisted Clerk ids from `scripts/seed-staff.json`), `checkDemoSignIn(userId, env)`, and the `startDemo` server action. The action creates a 60-second Clerk sign-in token and redirects to `/sign-in?__clerk_ticket=…&redirect_url=<role home>`. A non-allowlisted id, or `DEMO_MODE` not exactly `"true"`, is refused. Cards are disabled with a note when the mode is off. `DEMO_MODE` is in `.env.example`.
+- **`/demo`** (D56, `app/(public)/demo/page.tsx`, public in `proxy.ts`): 7 cards, each with what to try (from prd §7), the Clerk test email, and one-click sign-in (another agent later turned these into `/demo/<slug>` links; verified: `/demo/reception` → `/reception`, `/demo/patient-wambui` → `/patient`, `demo-page-click-*.png`), plus "Sign in by hand" (code 424242; "For a password, ask the presenter"). No passwords anywhere.
+- **Onboarding `/onboarding`** (D49, `lib/onboarding.ts`, `app/onboarding/*`): a patient with no linked record enters the patient code and the last 4 digits of the registered phone. There are at most 5 failed tries, counted from `AccessLog`. Every try writes a log row through `recordAccess`. Then comes a 3-step intro (what you'll see / when results appear / privacy) and Go to My tests. `LinkedOnly` (one wrap in `app/(dashboard)/patient/layout.tsx`) sends unlinked patients there. Staff and linked patients are redirected away.
+- **Pilot requests** (#22, D53): `PilotRequest` model + migration `20261128225947_pilot_request` (create table only). `lib/pilot-request.ts` validates on the server (required, trimmed, ≤120 characters, phone of 9–15 digits with an optional +, optional email); `app/(public)/_landing/pilot-action.ts` is the thin action.
+- **Logo** (`components/nimmi-logo.tsx`, `public/nimmi-logo.svg`, `app/icon.svg`); **once-per-sign-in toast** (`components/show-once.ts`, `once-toast.tsx`, `welcome-toast.tsx`, mounted once in `components/app-shell.tsx`; `ToastProvider` gained an optional `duration`).
+
+## Tests (TDD, red first each time)
+`lib/demo.test.ts` (allowlist, flag exactly "true", 7 accounts), `lib/onboarding.test.ts` (link on match + allowed log; wrong digits → denied log + tries left; unknown/revoked/already-linked all answer NO_MATCH; locked after 5; staff refused), `lib/pilot-request.test.ts` (trim, phone normalisation, empty/oversized/malformed), `components/show-once.test.ts`.
+
+## Browser evidence (playwright-cli, Edge; `screens/landing-*`, `demo-page-*`, `onboarding-*`)
+- Landing at 1440 / 820 / 360 (`landing-{desktop-1440,tablet-820,phone-360}[-first-screen].png`): scrollWidth equals the viewport at each width. The nav centre sits at the viewport centre (720/720, 410/410).
+- Phone menu (`landing-phone-360-menu-open.png`): aria-expanded true, `showModal`, focus kept inside after 8 Tabs, page scroll locked. Esc closes it and unlocks scroll, and a link closes it.
+- Demo cards: with `DEMO_MODE=true` passed to my `next start -p 3240` process only, all 7 cards reach their role home (`landing-demo-click-*.png`). Clicks go ticket → one Clerk handshake bounce → home. Disabled state: `landing-demo-cards-disabled-1440.png`.
+- Welcome toast: "Signed in as Receptionist" shows after a demo sign-in, is gone about 3 s later, and does not return on reload (`landing-welcome-toast-reception.png`).
+- Pilot: errors (`landing-pilot-errors.png`), then a saved request with confirmation (`landing-pilot-confirmed.png`).
+- Forbidden: reception on `/patient` gets the 403 screen "Your role (Reception) can't open this page. This attempt was recorded." (`onboarding-forbidden-reception-on-patient.png`). Staff on `/onboarding` → their home. Signed out on `/onboarding` → `/sign-in`.
+- Logo: the wordmark ends at x=131 of a 142-wide viewBox in the header and footer, and every logo links to `/`.
+
+## Not shown working
+- **Onboarding happy path in a browser**: no unlinked Clerk patient exists, and creating users is the human's call. The linking logic is covered by unit tests.
+
+## Open questions (for the human)
+1. **How does a self-signed-up patient get the `patient` role?** D31 says the app never writes roles, so a brand-new sign-up has no role and onboarding (which requires role `patient`) can't start. Options: a Clerk default `publicMetadata.role`, or an exception to D31 for patient self-linking.
+2. **The link attempt is logged as `scan_patient_code`.** There is no dedicated `AccessAction` such as `link_record`. Add one?
+3. **The lockout is permanent after 5 failures** until someone at reception helps. Should it reset after a time window? There is no unlock tool yet.
+4. Onboarding and pilot copy are mine (not in 03-ux). Please confirm.
+5. Wambui's Clerk email is `nimmi.patient.amina+clerk_test@example.com` (a leftover name). Rename it in Clerk?
+6. The footer "Hackathon brief" links to `docs/research/hackathon-brief.md` on `main`. It works once that file is on `main`.
