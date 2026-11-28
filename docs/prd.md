@@ -38,11 +38,13 @@ See the options in `design-decisions.md` round 6. The recommended option is **B*
 |---|---|---|---|---|---|
 | Patient | Self only | Own | ✅ every step | After release + SMS code (D15) | View |
 | Receptionist | Any (search) | Name, phone, last 4 digits of the ID, patient code | ✅ | ❌ | Search, view status |
-| Cashier | Tests waiting for payment | Name, patient code | Ordered/paid only | ❌ | Mark paid |
+| Accounts officer (finance) | Tests waiting for payment | Name, patient code | Ordered/paid only | ❌ | Mark paid, with method and price |
 | Doctor | Own assigned patients | Full | ✅ | ✅ | Order test, release to patient |
-| Lab technologist | Tests in the lab | Name, patient code, age, sex | ✅ | Enters it | Collect, start analysis, enter value, send back |
-| Lab supervisor | Tests in the lab | Same as technologist | ✅ | ✅ | Verify (which releases to the doctor) |
-| Account manager | **None** | ❌ | ❌ | ❌ | Manage staff roles |
+| Lab technician | Tests in the lab | Name, patient code, age, sex | ✅ | ✅ | Collect, start analysis, enter value, **verify** (releases to the doctor), send back |
+| Nurse | Search (like reception) + own assigned patients | Full for assigned patients; reception-level for others | ✅ | ✅ for **assigned** patients only | Collect sample, search status like reception. Cannot release to the patient. (Triage and other duties are later phases.) |
+| Health records officer | Roadmap only (D33) | | | | |
+
+Staff logins and roles are assigned in the **Clerk dashboard** by the founder. No role inside Nimmi administers users (D31).
 
 Rules for all roles: the check runs **on the server**, every access is logged, and no role can grant itself a role.
 
@@ -70,7 +72,8 @@ Story IDs are used in tickets (`docs/tickets/`). **MVP** = needed for the 4-hour
 ### E3: Reception "Where's my result?" (MVP, **the demo's hero**)
 | ID | Story | Acceptance criteria |
 |---|---|---|
-| E3-S1 | As a receptionist, I find a patient by name, phone or patient code | Search returns matching patients with enough identity to tell same-name patients apart (age, last 4 digits of the phone) |
+| E3-S1 | As a receptionist or nurse, I find a patient by name, phone, national ID, SHA number or patient code | Search returns matching patients with enough identity to tell same-name patients apart: age, last 4 digits of the phone, national ID and SHA number |
+| E3-S5 | As a receptionist or nurse, I scan the patient's QR code to open them instantly | Scanning the code (camera) or typing it opens that patient's tests directly; an unknown or revoked code shows "not found" and is logged |
 | E3-S2 | As a receptionist, I see each test's latest step and its age | Shows the test name, current step, time in step, and expected-ready time. **No values** |
 | E3-S3 | As a receptionist, I see what to tell the patient | A plain-language line per test in English and Kiswahili ("Sample imechukuliwa, inachambuliwa") |
 | E3-S4 | As a receptionist, I see the hospital-wide list of old and missing tests | A worklist sorted by how late each test is, with the department to chase |

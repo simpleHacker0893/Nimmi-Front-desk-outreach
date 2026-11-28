@@ -87,7 +87,12 @@ New documents: `domain-knowledge.md`, `prd.md`, `sprints.md`. Deadline: **4 hour
 
 | # | Topic | Status | Decision |
 |---|-------|--------|----------|
-| D28 | Hospital roles for the proof of concept | ❓ | Options below |
+| D28 | Hospital roles for the proof of concept | 🟡 | **Patient, receptionist, doctor, lab technician, nurse, accounts manager**, and possibly the **health records officer**. With no lab supervisor, the lab technician also verifies (option A behaviour). Still to settle: the nurse's part in the result flow, and whether the health records officer is in or out. |
+| D35 | Patient sign-in | ✅ | Patients sign in with **email or phone number** (one-time code) through Clerk. Staff sign in with email and password (D9). Demo accounts use Clerk test numbers/emails (code `424242`). |
+| D33 | Health records officer and duplicates | ✅ | Health records officer is roadmap only. Nurses (and reception) tell same-name patients apart by cross-checking **phone number, national ID and SHA number**. Biometrics and face identification are a later phase; they're unreliable in hospitals (injured fingers, patients who can't speak or move). |
+| D34 | Patient code (QR) in the proof of concept | ✅ | **In scope**: scanning or typing the patient code finds the patient instantly and shows their tests' steps, under the same access control. Promoted from "stretch". |
+| D32 | Nurse | ✅ | (c): collects samples, and is a clinical team member who sees values for **assigned** patients but never releases them. Also covers some reception duties: the nurse can do the reception status search. Triage and other nursing duties are later phases. |
+| D31 | Accounts manager | ✅ | Means the **finance office** (accounts / billing): marks tests **paid**, and sees the patient's name, the test name and the price, never results. Staff logins and roles are managed by the founder in the **Clerk dashboard**; there is no user-admin role inside Nimmi. |
 | D29 | TAT table and the "missing" rule | 🟡 | The proof-of-concept assumptions in `domain-knowledge.md` §3–4 apply unless changed |
 | D30 | Patient SMS code | 🟡 | Simulated in the proof of concept (shown on screen and logged), real SMS later |
 
