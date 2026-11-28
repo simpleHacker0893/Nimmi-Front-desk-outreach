@@ -115,7 +115,9 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 | D41 | Patients see "taking longer than usual" on old tests. |
 | D42 | Simulated SMS code: 6 digits, valid 10 minutes, 5 attempts. |
 | D43 | One revocable patient code per patient; no history table in the proof of concept. |
-| — | The Kiswahili lines in `03-ux.md` §4 need a native-speaker review before the demo (the human). |
+| D44 | **No Kiswahili in code or UI.** All interface copy is English. This overrides the Kiswahili columns in `03-ux.md` and E3-S3/E6-S1 in the PRD. |
+| D45 | **Kiswahili and English happen in a voice AI agent.** It uses open-source models (Hugging Face or NVIDIA) to assist nurses, doctors and patients. **For the submission: roadmap only**, with the model choices named in the write-up (speech recognition: `microsoft/paza-whisper-large-v3-turbo` or `msingiai/sauti-asr`; speech output: `facebook/mms-tts-swh`, non-commercial; serving: NVIDIA Riva/NIM). **Stretch, only if S3 closes early:** a small nurse voice query ("where is Baraka's FBC?") that reads back the status. |
+| — | Demo accounts: the human approved creating them in Clerk with test emails. |
 
 ## Research findings that constrain the design
 
