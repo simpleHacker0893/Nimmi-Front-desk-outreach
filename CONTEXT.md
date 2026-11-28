@@ -1,0 +1,65 @@
+# Nimmi — domain glossary
+
+Canonical terms. Use them exactly in code, UI and docs. Terms are added only once the design session settles them.
+
+## Care settings
+
+**Pilot hospital**: Guru Nanak Ramgarhia Sikh Hospital, Nairobi. The first deployment. Profile: `docs/research/pilot-hospital.md`.
+
+**Department**: a unit that receives work for a patient: reception, triage, a clinic, laboratory, radiology, pharmacy, billing, a ward.
+
+## People
+
+**Patient**: the person receiving care. Registered with a phone number and a national ID.
+
+**Staff member**: anyone working at the hospital who signs in to Nimmi with email and password. Every staff member belongs to a department.
+
+**Assigned clinician**: the doctor or nurse a patient is assigned to. The only staff who see the patient's full clinical record by default.
+
+## Visits, identity and location
+
+**Visit**: one episode of a patient's care at the hospital, from arrival to exit.
+
+**Patient code**: a QR code printed on a paper card, or on a wristband for admitted patients. It holds only an opaque reference, never personal or clinical data. Scanning it identifies the patient. Seeing anything more needs an approved staff member to choose to open the record. _Avoid:_ health card, patient ID (the national ID is something else).
+
+**Intake**: the questions Nimmi asks and the answers it records before a nurse triages.
+
+**Triage category**: one of **emergency**, **priority**, **queue**.
+
+**Triage suggestion**: the triage category Nimmi proposes from the intake. Only a suggestion; it never routes a patient on its own.
+
+**Triage**: the nurse's decision on the triage category, confirming or overriding the triage suggestion. A visit is triaged only once a nurse has decided. A patient saying "emergency" is intake, not triage.
+
+**Bed assignment**: the bed an admitted patient currently occupies. Staff set it.
+
+**Bed transfer**: moving a patient from one bed to another ("ametoka bed 6, ameenda bed 8"). Recorded as a new bed assignment; the history is kept.
+
+**Patient register**: the hospital-wide list of registered patients (identity only: name, phone, national ID, patient code). Every staff member can search it. It contains no clinical content.
+
+**Vitals**: measurements taken at triage or admission (blood pressure, pulse, temperature, …), recorded for the doctor.
+
+**Consultation**: the doctor's review of a patient. The place department requests are sent from.
+
+**Billing gate**: payment that must be made before a department acts on a request. The consultation fee is paid before triage. Emergencies skip billing gates until the patient is stable.
+
+## Clinical information flow
+
+**Clinical notes**: everything the assigned clinician writes about the patient. Private to the assigned clinician unless access is granted.
+
+**Department request**: what a clinician sends to a department (a lab test, an imaging study, a prescription). A department sees only the requests addressed to it, never the clinical notes behind them. _Avoid:_ order (reserved in case it's needed for billing).
+
+**Send-back**: routing a patient back to an earlier department to correct or clarify something (for example, a prescription that makes no sense). It is agreed between staff directly first, then recorded with a reason. _Avoid:_ rejection, return.
+
+**Access grant**: a doctor's in-system approval letting a named staff member see that patient's clinical notes.
+
+**Access log**: the record of every time anyone opens a patient's clinical information: who, when, what, and under which grant.
+
+## Patients' own access
+
+**Patient portal**: the patient's own view, reachable from home, protected by two-factor sign-in. Shows the patient's own results, imaging, and dispensed medication. Only the patient can sign in to it.
+
+**Test step**: where a lab test is in its life: ordered → paid → sample collected → in analysis → verified → released to doctor → released to patient. Off the main path: sent back, cancelled.
+
+**Result status vs result value**: the *status* is the current test step, and the patient and authorised staff can see it. The *value* is the actual finding, and it follows result release.
+
+**Result release**: a doctor's action that makes a result visible in the patient portal. An unreleased result is never shown to the patient. Viewing a released result needs a one-time SMS code.

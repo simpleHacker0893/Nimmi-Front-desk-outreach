@@ -1,0 +1,9 @@
+// Domain models are added once the spec is settled (see docs/design-decisions.md).
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

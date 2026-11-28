@@ -1,0 +1,93 @@
+# Design decisions
+
+The running log of the grilling session. Each decision is numbered and stays put once settled; reversals get a new entry that points back.
+
+**Status key:** ✅ settled · 🟡 settled, interpretation to confirm · ❓ open (being asked) · ⏳ blocked (waiting on another decision or on research)
+
+## Round 1 (2026-11-28)
+
+| # | Topic | Status | Decision |
+|---|-------|--------|----------|
+| D1 | First customer | ✅ | Guru Nanak Ramgarhia Sikh Hospital, Nairobi (private, faith-based, Level 4, open 24/7). See `research/pilot-hospital.md`. |
+| D2 | First release scope | ✅ | All three problems in the pilot: booking requests, health-camp follow-up, result status. Registration, the visit QR code and intake are included too. |
+| D3 | Standalone vs layer | ✅ | Standalone for the pilot, integrations later. See `adr/0001-standalone-for-pilot.md`. |
+| D4 | Who uses it, and through which channel | ✅ | Phase 1: hospital staff, plus patients who are physically inside the hospital. A standalone web app ("next app", taken to mean Next.js; to confirm). WhatsApp comes in phase 2. |
+| D4a | Data sharing | ✅ | A patient's data is shared only with the doctor or nurse assigned to them. Nobody else in the system sees it. (Exceptions are being asked in round 2.) |
+| D5 | QR code contents | 🟡 | (a): an opaque reference only, no patient data. Scope: per visit (assumed, to confirm). |
+| D6 | AI's clinical boundary | ✅ | (a): Nimmi only collects intake answers; a nurse assigns triage. Reason: triage is safety-critical. |
+| D7 | Identity at registration | 🟡 | Phone number and national ID are taken at registration. The no-ID path (emergencies, children) is still open. |
+| — | "20 minutes" | ❓ | Said in round 1; which target it refers to is being asked. |
+
+## Round 2 (2026-11-28)
+
+| # | Topic | Status | Decision |
+|---|-------|--------|----------|
+| D8 | Stack | ✅ | Next.js 16 (App Router, Cache Components) with TypeScript, deployed on Vercel. **Neon** Postgres (project `young-frog-89926970`, branch `production`, declared in `neon.ts`). **Prisma 7.10.1**, the latest stable (8.0 is still a release candidate), with `@prisma/adapter-neon`: the app uses the pooled `DATABASE_URL`, migrations use `DATABASE_URL_UNPOOLED`. **Clerk** (`@clerk/nextjs` 7) for authentication. |
+| D5′ | Patient code (replaces D5) | 🟡 | A printed QR code on a paper card, or on a wristband for admitted patients. Scanning it identifies the patient (an opaque reference, no data on the code). To see more, an approved staff member presses a button to open the record. It identifies the **patient**, not the visit. |
+| D9 | Access model | ✅ | Need-to-know. Departments see only the department requests sent to them. Opening clinical notes needs the doctor's access grant plus the viewer re-entering their password. Every view is logged. Staff sign in with email and password. See `adr/0002-need-to-know-access.md`. |
+| D10 | Patient portal | ✅ | Patients see their own results, imaging (X-rays, scans) and dispensed medication, from home too. Two-factor sign-in. Only the patient can sign in. Typing is hard for many patients, which matters for the design. |
+| D11 | Admission and beds (replaces my Q13 recommendation) | ✅ | In scope: staff assign beds, and nurses record bed transfers, keeping the history, so the patient's location is always known. |
+| — | WhatsApp | ✅ | Phase 2 (confirmed again). |
+| D6′ | AI's clinical boundary (**reverses D6**) | ✅ | (b): Nimmi **suggests** a triage category (emergency / priority / queue) from intake, and a **nurse confirms or overrides** it. A patient may say "emergency"; Nimmi's suggestion and the nurse's decision still apply. |
+| — | Q8 (Next.js ✅; 20 minutes; real vs synthetic data), Q10 (SMS), Q11 (where voice runs), Q12 (lab steps) | ❓ | Not answered yet; asked again in round 3. |
+
+## Round 3 (2026-11-28)
+
+| # | Topic | Status | Decision |
+|---|-------|--------|----------|
+| D12 | Triage scale | ✅ | South African Triage Scale. |
+| D13 | Data and hosting | ✅ | This is a **proof of concept on synthetic data only**. Neon Postgres, any region. Bringing it in line with Kenyan data-protection law (including storing data in Kenya) happens before production or a deal with a Kenyan company. Connection strings go in `.env` (template: `.env.example`). |
+| D14 | Authentication | ✅ | **Clerk**, existing application `app_3MkdhJqkjn1vyPo06y3hPDbXz2a`, set up with the Clerk CLI. |
+| D15 | Result release | ✅ | The patient portal shows a result only after the doctor **releases** it. Viewing a result needs a one-time code sent to the patient by SMS. Sensitive results (HIV, cancer, pregnancy) follow the same rule. |
+| D16 | Caregiver access | ✅ | Not in phase 1. Planned for phase 2. |
+| D17 | Patient flow | ✅ | Documented in `journeys/outpatient.md`, `journeys/emergency.md` and `journeys/inpatient.md`. Billing is a gate before each department. The emergency patient is treated first and registered afterwards. |
+| D18 | Shared patient register | ✅ | Every staff member, the pharmacy included, can look patients up in the patient register (identity only). Clinical content follows ADR 0002. |
+
+## Round 5: interview style changed (2026-11-28)
+
+The founder asked for a one-question-at-a-time discovery interview. Architecture and code are on hold until the domain is clear. The product is now framed as **voice-assisted patient intake for nurses**. Earlier decisions stay as written until the founder confirms or revises them.
+
+### Confirmed
+
+- **D19 Purpose of this build:** a proof of concept for the Guru Nanak Hospital pilot **and** a submission to the Claude Community Kenya Impact Lab (claudekenya.org). The submission requirements are behind the dashboard login; the founder will share them.
+
+- **D20 Hackathon track:** Track 2, Front desk and outreach. Brief: `research/hackathon-brief.md`. The rules say pick **one** problem per team, which **conflicts with D2** ("all three problems"). The submission scope is being asked in round 5.
+
+- **D21 Submission problem:** **"Where's my result?"**: reception sees a test's latest step, and a flag if it is old or missing. This replaces D2 for the hackathon build. The rest of the design stays as the long-term Nimmi vision.
+- **D22 Data:** synthetic only (repeats D13 and the hackathon rule).
+- **D23 Send-back:** documented in `journeys/send-back.md` (private-hospital flow).
+
+- **D24 Test steps:** ordered → paid → sample collected → in analysis → verified → released to doctor → released to patient. Branches: sent back, cancelled. Lab only, radiology later: 🟡 assumed, not yet confirmed.
+- **D25 Who sees step status:** the **patient** sees where their test is at every step. Result *values* follow D15 and appear only after the doctor releases them.
+- **D26 Views:** three views: **patient**, **doctor**, **hospital staff** (reception and departments).
+- **D27 Role-based access control:** every screen and every query is restricted by role. **No admin role can see patient data.** Roles that don't need personal or clinical data (for example, finance) don't see it. This builds on ADR 0002.
+
+### Tentative: raised, not yet confirmed
+
+- Nurses use a voice assistant to onboard patients. Hugging Face open-source models and the ElevenLabs API were both mentioned.
+- In urgent cases, a nurse contacts a doctor if they can't manage the patient themselves. The prescription workflow is unclear: who is authorised to do what?
+- Billing may differ between private and government facilities. Cash, insurance and SHA were mentioned. When payment method is asked (consultation or triage) is not confirmed as universal.
+- Records lookup by name, phone or ID. Duplicate names are a concern. QR code or card scanning: whether scanners are available and which approach to use are undecided.
+- Nursing notes: sharing with other nurses, each nurse's own notes, per-shift care documentation. Who can access, create and update them is unknown.
+
+### Possible conflicts with earlier decisions (to resolve in the interview)
+
+- Primary user: earlier "staff and patients" (D4), now "nurses".
+- Patient code: D5′ settled on a printed QR code; now scanning is "undecided".
+- Billing: D17 says payment comes before triage; now flagged as not universal.
+- Stack and hosting (D8, D13) were chosen before the domain was clear. They stay as they are, but can be reopened.
+
+## Datasets chosen
+
+- `gretelai/gretel-patient-events-v1`: Apache-2.0, 7,348 synthetic patient events (admission, procedure, lab, and so on, with notes). It is US-shaped: imperial units, US names, a `race` field. Use it for the *shape* of event timelines and convert it for Kenya (Kenyan names, kg/cm, national ID and phone formats, KES).
+
+## Research findings that constrain the design
+
+Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
+
+- **Certification:** the 2025 Digital Health regulations require facilities to use systems certified by the Digital Health Agency (DHA). Nimmi must either get certified or sit behind a certified hospital system. This feeds D3.
+- **Identity:** the Client Registry ID is the national patient identifier. Registration in it and the SHA eligibility check accept National ID, Alien ID, Refugee ID, Mandate Number, Temporary ID, SHA number, or Client Registry ID. Children are registered by birth certificate or Maisha Namba. This feeds D7.
+- **SHA authorisation:** since August 2025, SHA authorises services by biometrics, which requires the patient to be on site. Nimmi can check eligibility remotely but cannot authorise.
+- **Triage:** no national adult triage standard. ETAT+ is used for children; the South African Triage Scale is used at Kenyatta National Hospital. This feeds D6.
+- **Interoperability:** the national exchange uses HL7 FHIR R4.
+- **Datasets:** the closest evaluation set is `intronhealth/AfriSwitchCare` (code-switched doctor–patient Kiswahili and English, non-commercial). `electricsheepafrica/synthetic-diabetes-hypertension-NCD-screening-WHO-HEARTS` fits health-camp data. Hugging Face has no usable data on missed appointments (no-shows).
