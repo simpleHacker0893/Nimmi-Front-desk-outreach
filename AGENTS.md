@@ -13,7 +13,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Nimmi is an AI front-desk and outreach assistant for Kenyan hospitals. The design is still being settled through a grilling session; treat anything not in the docs below as **undecided** and ask rather than assume.
 
 - **Vocabulary** → read `CONTEXT.md` before naming any type, table, route or UI label. Use its terms exactly.
-- **What we're building and why** → `docs/vision.md`.
+- **What we're building and why** → `docs/vision.md`. **The submission's scope, epics and stories** → `docs/prd.md`.
+- **How lab results work in a hospital (turnaround times, sample rejection, roles)** → `docs/domain-knowledge.md`.
+- **The 4-hour build plan and its gates** → `docs/sprints.md`.
 - **Settled design decisions and open questions** → `docs/design-decisions.md`.
 - **Patient journeys (step by step)** → `docs/journeys/`.
 - **Kenyan health-system facts, regulation, datasets** → `docs/research/`.

@@ -60,6 +60,16 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Test step**: where a lab test is in its life: ordered → paid → sample collected → in analysis → verified → released to doctor → released to patient. Off the main path: sent back, cancelled.
 
+**Turnaround time (TAT)**: the expected time a test of a given type may spend in a step. Background: `docs/domain-knowledge.md` §3.
+
+**Old (overdue)**: a test that has been in its current step longer than its turnaround time. _Avoid:_ late, delayed, stale.
+
+**Missing**: an ordered test that never got past *Paid* by the end of the visit (outpatient) or within 24 h (inpatient). Cancelled tests are never missing.
+
+**Sensitive test**: a test whose value is never released to the patient automatically (HIV, pregnancy, cancer markers). The doctor must release it explicitly.
+
+**Canonical test name**: the lab's name for a test (for example, "Full blood count"). Doctors' names for it ("CBC", "FBC") are its *aliases*.
+
 **Result status vs result value**: the *status* is the current test step, and the patient and authorised staff can see it. The *value* is the actual finding, and it follows result release.
 
 **Result release**: a doctor's action that makes a result visible in the patient portal. An unreleased result is never shown to the patient. Viewing a released result needs a one-time SMS code.

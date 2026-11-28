@@ -81,6 +81,21 @@ The founder asked for a one-question-at-a-time discovery interview. Architecture
 
 - `gretelai/gretel-patient-events-v1`: Apache-2.0, 7,348 synthetic patient events (admission, procedure, lab, and so on, with notes). It is US-shaped: imperial units, US names, a `race` field. Use it for the *shape* of event timelines and convert it for Kenya (Kenyan names, kg/cm, national ID and phone formats, KES).
 
+## Round 6: domain, PRD, sprints (2026-11-29)
+
+New documents: `domain-knowledge.md`, `prd.md`, `sprints.md`. Deadline: **4 hours** to submission.
+
+| # | Topic | Status | Decision |
+|---|-------|--------|----------|
+| D28 | Hospital roles for the proof of concept | ❓ | Options below |
+| D29 | TAT table and the "missing" rule | 🟡 | The proof-of-concept assumptions in `domain-knowledge.md` §3–4 apply unless changed |
+| D30 | Patient SMS code | 🟡 | Simulated in the proof of concept (shown on screen and logged), real SMS later |
+
+**D28 options:**
+- **A, demo minimum (4 roles):** patient, receptionist, doctor, lab technologist. The lab technologist also verifies, and "paid" is pre-seeded.
+- **B, lab loop (7 roles, recommended):** A + lab supervisor, cashier, account manager.
+- **C, full front of house (10+ roles):** B + nurse, phlebotomist, health records officer, medical superintendent (aggregates only), data protection officer (access log).
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
