@@ -121,6 +121,14 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 | D47 | **Language models: NVIDIA Nemotron and Claude.** Nemotron (open) is the voice agent's language model: understanding English/Kiswahili questions and choosing the action. Claude models are also used. The split is proposed, not confirmed (🟡): Nemotron handles the voice loop, keeping speech in open models (D46); **Claude** (latest models, `claude-sonnet-5-5` for speed, `claude-opus-5-5` for hard reasoning) handles text tasks such as summarising a patient's tests for a doctor, and the build itself (Claude Code). Speech stays open-source either way. |
 | — | Demo accounts: the human approved creating them in Clerk with test emails. |
 
+## Round 8: landing, onboarding, demo access (2026-11-29)
+
+| # | Decision |
+|---|---|
+| D48 | **Public landing page** explains Nimmi (problem, how it works, privacy, who it's for), co-branded with Guru Nanak as text (no logo until assets arrive). |
+| D49 | **Patient onboarding** (first run, assumed shape 🟡): sign up with phone or email → link to the hospital record by entering the **patient code** from the card, confirmed by the last 4 digits of the registered phone → a 3-step intro (what you'll see, when values appear, privacy) → My tests. |
+| D50 | **One-click demo access:** the landing page has one card per role. Clicking a card signs in as that role's demo account through a Clerk sign-in token. The server only issues tokens for the 7 allowlisted demo accounts, and only while `DEMO_MODE=true`. This is acceptable because all data is synthetic; turn it off for any real deployment. |
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
