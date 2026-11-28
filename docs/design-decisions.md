@@ -102,6 +102,21 @@ New documents: `domain-knowledge.md`, `prd.md`, `sprints.md`. Deadline: **4 hour
 - **B, lab loop (7 roles, recommended):** A + lab supervisor, cashier, account manager.
 - **C, full front of house (10+ roles):** B + nurse, phlebotomist, health records officer, medical superintendent (aggregates only), data protection officer (access log).
 
+## Round 7: S0 design approval (2026-11-29)
+
+The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, and these answers to their open questions:
+
+| # | Decision |
+|---|---|
+| D37 | A sensitive test shows as **"Confidential test"** to reception, accounts and non-assigned nurses. Only the doctor, the lab and assigned nurses see its real name. |
+| D38 | A send-back rests at **Sent back** (with its reason), then returns to **Sample collected** once the sample is retaken. A sent-back test that is never retaken counts as **missing**. |
+| D39 | A sensitive result waiting for release flags to the **doctor only** after 24 h. It is never auto-released. |
+| D40 | Search identity shows name, age, the last 4 digits of the phone and national ID, and the SHA number. The national ID is optional (children, emergencies). |
+| D41 | Patients see "taking longer than usual" on old tests. |
+| D42 | Simulated SMS code: 6 digits, valid 10 minutes, 5 attempts. |
+| D43 | One revocable patient code per patient; no history table in the proof of concept. |
+| — | The Kiswahili lines in `03-ux.md` §4 need a native-speaker review before the demo (the human). |
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
