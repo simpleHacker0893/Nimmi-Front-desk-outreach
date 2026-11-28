@@ -1,18 +1,23 @@
-import { ListPage } from "../../_shared/list-page";
+import { Suspense } from "react";
+import { DataTable } from "@/components/data-table";
+import { getMyPatients } from "@/lib/test-data";
+import { orForbidden } from "@/components/or-forbidden";
+import { CollectList } from "./collect-list";
+import { COLLECT_CAPTION, COLLECT_COLUMNS } from "./columns";
 
-// TODO(S3): rows from getMyPatients('collect'); "Mark sample collected" confirm dialog.
 export default function NurseCollect() {
   return (
-    <ListPage
-      title="Collect samples"
-      caption="Samples to collect, oldest first"
-      columns={[
-        { key: "patient", header: "Patient" },
-        { key: "test", header: "Test" },
-        { key: "specimen", header: "Specimen" },
-        { key: "waiting", header: "Waiting" },
-      ]}
-      emptyText="No samples waiting."
-    />
+    <>
+      <h1 className="mb-6 text-2xl font-bold">Collect samples</h1>
+      <Suspense fallback={<DataTable caption={COLLECT_CAPTION} columns={COLLECT_COLUMNS} rows={[]} emptyText="" state="loading" />}>
+        <Rows />
+      </Suspense>
+    </>
   );
+}
+
+async function Rows() {
+  const rows = await orForbidden(getMyPatients("collect"));
+  // 03-ux §5: oldest first.
+  return <CollectList rows={rows.sort((a, b) => b.status.minutesInStep - a.status.minutesInStep)} />;
 }

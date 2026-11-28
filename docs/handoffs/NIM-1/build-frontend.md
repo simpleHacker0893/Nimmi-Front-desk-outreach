@@ -165,3 +165,91 @@ Also captured: `s3-lab-bench-queue`, `s3-lab-to-verify`, `s3-doctor-new-results`
 - Port 3230 was not usable: Next 16 allows one `next dev` per project folder, and another agent's server was already on 3000 (PID 3384). I used that server (same working tree) and did not stop it.
 - The GitHub MCP server failed to connect; `gh` worked.
 - Seeded data was changed by the gate steps (one FBC verified and released, one LFT sent back, one test paid, one test advanced, one Malaria code locked). The lead reseeds.
+
+---
+
+# Sprint S2: reception and nurse on real data (#6 #7 #8 #12)
+
+_Frontend engineer (reception/nurse slice), 2026-11-29. Read for this run: AGENTS.md, CONTEXT.md, design-decisions.md (D37–D47), 02-design.md, 03-ux.md, build-backend.md, and this file. Not committed: the lead commits at the gate._
+
+## What was built
+- **#6 Search** (`_shared/find-patient.tsx`, `reception/_parts/search-box.tsx`, `reception|nurse/page.tsx`, `…/patients/[patientId]/page.tsx`)
+  - `searchPatients(q)` runs on the server from `?q=`. A direct match (patient code, national ID, SHA) redirects to `/<role>/patients/[id]`, and the search box stays on top.
+  - A list renders `PatientChoices`: the same-name strip, with the differing fields in bold.
+  - An unknown or revoked code shows "No patient found for this code. Check the card or search by name." Anything else that misses shows `No patient matches "{q}". Try the phone number or national ID.`
+  - Search runs 250 ms after typing stops, from 2 characters. Enter runs it now, and `/` focuses the box.
+  - **Scan QR** opens a `<dialog>` that uses `BarcodeDetector` if the browser has it, with an "Or type the code" fallback. Without a camera it says "Camera not available. Type the code instead."
+  - Empty state: "Search to see a patient's tests." plus "{n} old · {m} missing today → See the worklist".
+- **#7 Patient panel** (`reception/_parts/patient-panel.tsx`, `copy-button.tsx`)
+  - Header: age, full phone, ID last 4, SHA last 4 and patient code.
+  - Each test, flagged first: canonical name, aliases, `StatusBadge` with its flag, and the missing detail ("paid 08:10, no sample" / "never paid").
+  - `StepTracker` with time in step and "ready about", plus the sent-back branch with its reason label.
+  - A **Tell the patient** box with **Copy**, then "Chase: …" for an old test or "Call the patient: {phone}" for a missing one.
+  - "Confidential test" (D37) comes from the server.
+  - No tests: "No lab tests for this patient in the last 30 days."
+- **#8 Worklist** (`_shared/worklist.tsx`, `reception/_parts/worklist-view.tsx`)
+  - `getWorklist()` with the chips **All · Old · Missing** (`aria-pressed`). Missing tests come first, then the most late.
+  - Columns: How late ("45 min over" / "Missing since 08:10"), Chase, and **Open** to the patient.
+  - Refreshes every 60 s and announces a polite "Updated hh:mm".
+- **#12 Nurse**
+  - Search and panel are the same as reception, under `/nurse`.
+  - **My patients** uses `getMyPatients('all')`, grouped one row per patient (age, tests waiting, flags, Open).
+  - **Collect samples** uses `getMyPatients('collect')`, oldest first, with the waiting time and ⚠.
+  - **Mark sample collected** opens the confirm dialog: "Confirm the patient's name and patient code match the sample label.", **Collected** / **Cancel**, focus on Cancel.
+  - Collected calls `moveTest({ to: 'sample_collected' })` and toasts "{test} for {name}: sample collected."
+  - Values appear only for assigned patients, in a Result row (value, unit, range, "Abnormal" as text + icon), with "Only the doctor can release results to the patient."
+- `AccessDenied` on any read goes to `forbidden()` through the shared `components/or-forbidden.ts`. An unknown patient id is also a 403, so ids can't be probed. Each read sits in its own `<Suspense>`.
+- **Outside my folders:**
+  - `_shared/find-patient.tsx` and `_shared/worklist.tsx` were rewritten in place. Only reception and nurse import them, and deleting them was refused by the permission system.
+  - New: `components/result-lines.ts` + test.
+  - Reused unchanged: `components/workflow.ts` (`outsideRange`, `SEND_BACK_LABEL`).
+
+## Tests (TDD, vitest)
+No channel to the human, so I chose the seams from 03-ux §3–4: the pure view rules in `components/result-lines.ts`. Each was written red first, then made green:
+1. `chaseText`: returns Cash office, Lab (sample collection), Lab, Dr {name}, Call the patient, or nothing when on time. First run: "module not found".
+2. `lateText` and `missingDetail`: First run: "lateText is not a function".
+3. `filterWorklist` and `noMatchText`: First run: 4 failures.
+
+`npm test`: 15 files, 206 tests pass. `npx tsc --noEmit` is clean, ESLint on my files is clean, and `npm run build` passes.
+
+## Browser evidence (playwright-cli, Edge), `screens/s2-*.png`
+Sign-in with Clerk (code 424242) worked. Port 3220 refused: another agent's `next dev` already serves this folder on 3000, and Next 16 allows one dev server per folder. I used 3000, which serves the same tree.
+
+| Gate step | Result | Screen |
+|---|---|---|
+| Reception empty home | "39 old · 7 missing today → See the worklist" | `s2-reception-empty-1440` |
+| Search "Baraka Otieno" | **2 same-name cards** (34 y, 61 y), strip shown, phone/ID/SHA/code in bold; a third trigram hit "Otieno Ouma" below | `s2-reception-same-name-1440` |
+| Open the 34-year-old | panel loads; see the deviation below for his FBC | `s2-reception-patient-panel-1440` |
+| **No values for reception** | Whole DOM including the RSC payload: `referenceLow`, `"shown"`, `g/dL`, `mmol/L`, `U/L`, `Abnormal` and `Range ` each appear 0 times. The only "value" is the search input's `value=""` | (checked by eval) |
+| Typed code `nmk-895w-3khc` | opens Wambui Njeri Macharia directly; **FBC In analysis, "Old · 16 min over", Step 4 of 7, for 1 h 11 min, Chase: Lab** | `s2-reception-code-direct-fbc-old-1440` |
+| Worklist | **missing urinalysis (Kiprotich Ruto, Paid, "Missing since 08:10", Call the patient) is the first row**; no cancelled rows | `s2-reception-worklist-all-1440` |
+| Missing chip | 7 rows, all missing | `s2-reception-worklist-missing-1440` |
+| Open from worklist | Kiprotich's panel: "Missing · never paid", "Call the patient: …" | `s2-reception-missing-urinalysis-1440` |
+| Revoked code `NMK-HVVX-E2XR` | "No patient found for this code. Check the card or search by name." | `s2-reception-revoked-code-1440` |
+| Forbidden | reception → `/nurse/patients/…`: "You don't have access to this. Your role (Reception) can't open this page. This attempt was recorded." An unknown id under `/reception/patients/` shows the same | `s2-reception-forbidden-nurse-page-1440` |
+| Phone 390 px | no horizontal scroll | `s2-reception-patient-phone-390` |
+| Nurse My patients | 22 assigned patients, including both Barakas | `s2-nurse-my-patients-1440` |
+| Nurse, assigned patient (Baraka 34) | "Result 6.0 mmol/L · Range 3.9–7.8 mmol/L" + release note; no release control | `s2-nurse-assigned-patient-values-1440` |
+| Nurse, patient not assigned (Kiprotich) | value markers 0, no Result row | `s2-nurse-not-assigned-no-values-1440` |
+| Collect (Kirimi Murithi, stool microscopy) | dialog focus on Cancel; toast "Stool microscopy for Kirimi Murithi: sample collected."; row left the list; his panel shows Sample collected, Step 3 of 7. The `TestEvent` is written in `moveTest`'s transaction (backend, unit-tested); I did not query it directly | `s2-nurse-collect-1440`, `-confirm-`, `-done-` |
+| Nurse search | "3 patients found" | `s2-nurse-search-1440` |
+| Nurse forbidden | nurse → `/reception/worklist`: 403 with "Your role (Nurse)" | `s2-nurse-forbidden-reception-1440` |
+
+All screens were taken after the brand-colour token change.
+
+## Deviations (read before the demo)
+- **Baraka (34)'s FBC is no longer "in analysis, ⚠ old".** S3's lab and doctor gate runs verified and released it on the shared database. Since then he also has new orders: an LFT (old, chase Lab) and an RBS. I did not reseed while other agents were working. The same behaviour is shown on Wambui's FBC. **Run `npm run db:seed` just before the demo** to restore journey 1 exactly.
+- The revoked code `NMK-HVVX-E2XR` is still **printed as Mwenda Gitonga's code** in worklist rows, while searching it says not found. This is a backend projection choice: should a revoked code be shown at all?
+
+## Open questions (for the human)
+1. 03-ux §5 has **Ward or clinic** (My patients) and **specimen** (Collect samples, e.g. "Blood, purple top"), but neither is in the `WorklistRow` contract, so both columns are left out. Add them to `lib/contract.ts`?
+2. **"Press / to search from anywhere"** only works on the search pages; other pages have no box. Should `/` elsewhere jump to the role's home search?
+3. **An overdue test still shows "ready about {hh:mm}"** with a time already past, plus "Ready in about a few minutes" (backend open question 2). Should that be hidden once a test is overdue?
+4. **A missing test that was sent back** has no copy in 03-ux. I used "sent back {hh:mm}, no new sample". Confirm the wording.
+5. **Worklist Chase for a missing test** reads "Call the patient"; the list has no full phone, but the panel does. Confirm.
+6. **The empty-state count says "today"**, but it covers the worklist window (7 days).
+
+## Tools (S2)
+- The GitHub MCP server didn't connect; `gh issue view` worked.
+- Port 3220 was not usable (see above). I did not stop the other agent's server.
+- The permission system refused removing the two `_shared` stubs.
