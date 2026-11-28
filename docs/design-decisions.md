@@ -132,6 +132,8 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 | D51 | **Palette follows Guru Nanak Hospital's website** (`gurunanakhospital.co.ke/css/style.css`): brand blue `#0621b4` is the primary/accent, gold `#f4cf16` is the current-step highlight (darkened to `#8a6d00` on light surfaces), navy `#012758` for bands, surface `#f2f3f5`, ink `#19232b`. Muted text is darker than the site's `#757f95`, which fails WCAG AA. All token pairs are ≥ 4.5:1 in light and dark. Their fonts (Roboto/Yantramanav) are **not** adopted; Atkinson Hyperlegible stays for legibility of codes and IDs. |
 | D52 | **Brand tokens replaced by the founder-supplied Guru Nanak set** (`--gnh-*`, supersedes D51 values): blue `#1237D4` (strong `#092AB8`, light `#2D68F5`), yellow `#FFCC00`, background `#F7F9FC`, text `#172033`, secondary `#526176`. AA adjustments: secondary text replaces `--gnh-text-muted` (4.0:1); old-flag text darkened from `#B7791F` (3.4:1) to `#9A5D00`; yellow is only a fill with an ink edge/text (1.5:1 on white). Dark mode is kept, derived from the same hues. |
 
+| D53 | **Hospital onboarding: option (b).** Full multi-hospital onboarding (setup wizard for catalogue, turnaround times and staff invites; hospital-scoped data) is **roadmap**. For the submission, the landing page gets a **"Bring Nimmi to your hospital"** section with a short pilot-request form (hospital name, contact person, phone, email optional), saved for follow-up. Public form: no patient data, and the input is validated server-side. |
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
