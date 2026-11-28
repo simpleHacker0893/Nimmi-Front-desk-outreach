@@ -16,6 +16,8 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Staff member**: anyone working at the hospital who signs in to Nimmi with email and password. Every staff member belongs to a department.
 
+**Lab technician**: the laboratory role. Collects samples where needed, runs tests, enters values, verifies them (which releases them to the doctor), and sends back rejected samples. There is no separate supervisor role in the proof of concept.
+
 **Accounts officer**: the finance-office role. Clears the billing gate (marks a request **paid**) and never sees clinical content or result values. _Avoid:_ account manager (that meant user administration, which lives in the Clerk dashboard, not Nimmi).
 
 **Assigned clinician**: the doctor or nurse a patient is assigned to. The only staff who see the patient's full clinical record by default.

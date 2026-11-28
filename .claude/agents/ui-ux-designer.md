@@ -20,7 +20,7 @@ Before you start, read `AGENTS.md`, `CONTEXT.md` (use its terms exactly), `docs/
 
 Non-negotiables:
 - Synthetic data only, never real patient data.
-- Never open `.env*` files.
+- Never open `.env` or `.env.local`; `.env.example` lists the variable names only.
 - Access to patient data follows ADR 0002 and decision D27: role-based, need-to-know, and no admin role that can see patient data.
 
 If a tool or connection you expect is unavailable, say so in your handoff and continue from the files. When a domain rule is missing, list it under **Open questions** in your handoff for the human to settle.
