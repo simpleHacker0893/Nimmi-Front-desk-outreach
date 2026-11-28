@@ -23,7 +23,17 @@ All screenshots show synthetic data. Most were captured during the build with `p
 
 **Landing page**
 
-![Nimmi landing page at desktop width: headline, how it works, privacy, and the "Bring Nimmi to your hospital" form](docs/handoffs/NIM-1/screens/landing-desktop-1440.png)
+![Nimmi landing page hero at desktop width: the headline "Where's my result?", "Try the demo" and "How it works" buttons, and an example full blood count for Baraka Otieno, 34, at step 4 of 7, "In analysis"](docs/handoffs/NIM-1/screens/final-landing-hero-1440.png)
+
+<img src="docs/handoffs/NIM-1/screens/final-landing-hero-390.png" alt="Landing page hero on a phone: the headline 'Where's my result?', full-width 'Try the demo' and 'How it works' buttons, and the start of the example step tracker" width="300">
+
+**Try the demo.** The landing page has one card per demo role; each card signs you in as that role in one click.
+
+![The landing page's "Try the demo" section: seven cards for Reception, Nurse, Doctor, Lab, Accounts and two patients, each with a short description, "Open this dashboard" and its /demo link](docs/handoffs/NIM-1/screens/final-landing-demo-cards-1440.png)
+
+The `/demo` page adds what to try as each role and the email to sign in by hand.
+
+![The /demo page "Try every role": a card per demo account with three things to try, the sign-in email, an "Open as" button and the direct /demo link, and a "Sign in by hand" note with the one-time code](docs/handoffs/NIM-1/screens/final-demo-page-1440.png)
 
 **Reception: two patients with the same name.** Searching "Baraka Otieno" warns that two patients share the name and shows age, the last 4 digits of phone, national ID and SHA number, and the patient code, so the receptionist picks the right one.
 
