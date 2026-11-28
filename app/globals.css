@@ -4,28 +4,35 @@
 :root {
   color-scheme: light dark;
 
-  --surface: light-dark(oklch(0.985 0.004 200), oklch(0.17 0.012 220));
-  --surface-raised: light-dark(oklch(1 0 0), oklch(0.215 0.014 220));
-  --surface-sunken: light-dark(oklch(0.955 0.007 200), oklch(0.145 0.01 220));
-  --ink: light-dark(oklch(0.24 0.02 225), oklch(0.95 0.008 200));
-  --muted: light-dark(oklch(0.46 0.02 225), oklch(0.75 0.015 210));
-  --line: light-dark(oklch(0.89 0.01 210), oklch(0.3 0.014 220));
-  --line-strong: light-dark(oklch(0.58 0.02 215), oklch(0.6 0.02 215));
+  /* Co-brand with Guru Nanak Hospital: values from gurunanakhospital.co.ke/css/style.css (theme, theme2, footer). */
+  --brand-blue: #0621b4;
+  --brand-gold: #f4cf16;
+  --brand-navy: #012758;
 
-  --accent: light-dark(oklch(0.49 0.085 188), oklch(0.78 0.1 185));
-  --accent-ink: light-dark(oklch(0.99 0.005 190), oklch(0.17 0.02 200));
-  --accent-soft: light-dark(oklch(0.95 0.028 185), oklch(0.29 0.045 190));
+  --surface: light-dark(#f2f3f5, #0a1428);
+  --surface-raised: light-dark(#ffffff, #111d36);
+  --surface-sunken: light-dark(#e8eaee, #070f20);
+  --ink: light-dark(#19232b, #f5faff);
+  /* Darker than the site's #757f95 body text, which fails WCAG AA on white. */
+  --muted: light-dark(#5a6478, #a9b4c8);
+  --line: light-dark(#dfe2e8, #24324d);
+  --line-strong: light-dark(#8a93a6, #6b7894);
+
+  --accent: light-dark(var(--brand-blue), #8fa2ff);
+  --accent-ink: light-dark(#ffffff, #0a1428);
+  --accent-soft: light-dark(#e6e9fb, #1a2a66);
 
   --step-done: var(--accent);
-  --step-current: light-dark(oklch(0.5 0.15 255), oklch(0.76 0.12 255));
-  --step-todo: light-dark(oklch(0.62 0.012 220), oklch(0.55 0.014 220));
+  /* Gold is the hospital's second colour; the darker tone keeps text contrast on light surfaces. */
+  --step-current: light-dark(#8a6d00, var(--brand-gold));
+  --step-todo: light-dark(#8a93a6, #6b7894);
 
-  --old: light-dark(oklch(0.48 0.1 62), oklch(0.83 0.13 80));
-  --old-soft: light-dark(oklch(0.96 0.05 85), oklch(0.3 0.05 70));
-  --missing: light-dark(oklch(0.47 0.16 295), oklch(0.79 0.11 295));
-  --missing-soft: light-dark(oklch(0.955 0.03 295), oklch(0.29 0.06 295));
-  --sentback: light-dark(oklch(0.5 0.17 25), oklch(0.76 0.13 25));
-  --sentback-soft: light-dark(oklch(0.955 0.03 25), oklch(0.29 0.06 25));
+  --old: light-dark(#b54708, #fdb022);
+  --old-soft: light-dark(#fef0e6, #3d2410);
+  --missing: light-dark(#6941c6, #b9a6ff);
+  --missing-soft: light-dark(#f1edfb, #2a1f4d);
+  --sentback: light-dark(#c01048, #ff8fab);
+  --sentback-soft: light-dark(#fdeaf0, #3d1020);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -51,6 +58,9 @@
   --color-missing-soft: var(--missing-soft);
   --color-sentback: var(--sentback);
   --color-sentback-soft: var(--sentback-soft);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-gold: var(--brand-gold);
+  --color-brand-navy: var(--brand-navy);
 
   --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-atkinson-mono), ui-monospace, monospace;
@@ -76,7 +86,7 @@ html { scrollbar-color: var(--line-strong) transparent; }
   body:has(#tabbar) main { padding-bottom: 5.5rem; }
 }
 
-dialog::backdrop { background: oklch(0.2 0.02 220 / 0.45); }
+dialog::backdrop { background: rgb(1 39 88 / 0.45); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }

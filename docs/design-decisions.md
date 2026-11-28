@@ -129,6 +129,8 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 | D49 | **Patient onboarding** (first run, assumed shape 🟡): sign up with phone or email → link to the hospital record by entering the **patient code** from the card, confirmed by the last 4 digits of the registered phone → a 3-step intro (what you'll see, when values appear, privacy) → My tests. |
 | D50 | **One-click demo access:** the landing page has one card per role. Clicking a card signs in as that role's demo account through a Clerk sign-in token. The server only issues tokens for the 7 allowlisted demo accounts, and only while `DEMO_MODE=true`. This is acceptable because all data is synthetic; turn it off for any real deployment. |
 
+| D51 | **Palette follows Guru Nanak Hospital's website** (`gurunanakhospital.co.ke/css/style.css`): brand blue `#0621b4` is the primary/accent, gold `#f4cf16` is the current-step highlight (darkened to `#8a6d00` on light surfaces), navy `#012758` for bands, surface `#f2f3f5`, ink `#19232b`. Muted text is darker than the site's `#757f95`, which fails WCAG AA. All token pairs are ≥ 4.5:1 in light and dark. Their fonts (Roboto/Yantramanav) are **not** adopted; Atkinson Hyperlegible stays for legibility of codes and IDs. |
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
