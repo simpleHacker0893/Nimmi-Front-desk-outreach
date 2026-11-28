@@ -18,3 +18,11 @@ Nimmi is an AI front-desk and outreach assistant for Kenyan hospitals. The desig
 - **Patient journeys (step by step)** → `docs/journeys/`.
 - **Kenyan health-system facts, regulation, datasets** → `docs/research/`.
 - **Why a hard-to-reverse choice was made** → `docs/adr/`.
+- **Shipping a ticket** → run the `ship-ticket` skill with a key from `docs/tickets/` (or `claude --agent scrum-master`). The role agents live in `.claude/agents/`, and their handoffs go in `docs/handoffs/<KEY>/`.
+
+## Stack facts
+
+- Next.js 16 App Router with Cache Components: read the guide in `node_modules/next/dist/docs/` before writing routing or caching code. With Cache Components, a route opts into request time with `await connection()`; the `dynamic` segment config is rejected.
+- The database is reached only through `lib/db.ts` (Prisma 7 + `@prisma/adapter-neon`, pooled `DATABASE_URL`). Migrations use `DATABASE_URL_UNPOOLED` via `prisma.config.ts`.
+- Auth is Clerk (`@clerk/nextjs` 7); `proxy.ts` runs `clerkMiddleware`.
+- `.env*` files are blocked for agents by a hook. Variable names are listed in `.env.example`.
