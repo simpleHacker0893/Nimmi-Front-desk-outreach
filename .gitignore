@@ -48,3 +48,9 @@ next-env.d.ts
 .neon
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+.vercel
+.env*
+
+# clerk local state
+.clerk/
