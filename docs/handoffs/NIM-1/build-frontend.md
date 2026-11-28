@@ -98,3 +98,70 @@ Also checked over CDP (`preview-cdp-checks.txt`):
 - Chrome isn't installed, so playwright-cli ran with `--browser=msedge`.
 - Port 3100 was held by another agent's `next start`, so I used `next dev` on 3210 and stopped it at the end.
 - Creating a Clerk test user was refused by the permission system; I did not retry.
+
+---
+
+# Sprint S3: lab, accounts, doctor, patient (#9 #10 #11 #13)
+
+_Frontend engineer (lab/accounts/doctor/patient slice), 2026-11-29. Reception and nurse were wired in parallel by another agent and are not covered here. Not committed._
+
+## What was built
+- **Lab (#10)** `app/(dashboard)/lab/`: `getBench('queue'|'verify'|'sent_back')`.
+  - Bench queue shows counts ("{n} to collect · {n} in analysis · {n} old") and "Find by name or patient code" (`?q=`).
+  - The one-click **Next step** button is labelled with its target: Collect sample (also for sent-back tests, D38), Start analysis, Enter result.
+  - **Enter result** dialog has Value + Unit and **Save and verify**. It calls `moveTest` with `to:'verified'`, and the test lands at Released to doctor. A server refusal without a value shows "Fill in every field before verifying."
+  - **Send back** (only from Sample collected / In analysis, per `checkMove`) uses a "Why?" radio group with the five reasons, initial focus on Cancel, and "Choose a reason." on a missing reason.
+  - To verify shows the same table. Sent back is read-only with the reason and time.
+- **Accounts (#9)**: Waiting for payment, with price in KES, ⚠ Old, and search.
+  - The **Mark paid** dialog shows the price read-only. Paid by is Cash · M-Pesa · Insurance · SHA. M-Pesa adds a required 10-character "M-Pesa code"; Insurance adds "Insurer".
+  - Paid today lists the method and time, with "Total today: KES {sum}". No values, steps after Paid, phone or ID appear (the server never sends them).
+- **Doctor (#11)**: "New results ({n})" with a New tag, Verified at, Abnormal (text + icon) and **Open** → `/doctor/patients/[patientId]#<test>`. My patients is grouped by patient.
+  - The patient view has a header `PatientCard`, and per test a `StatusBadge`, `StepTracker` and a value table (value, unit, range, Abnormal).
+  - **Release to patient** is one click for routine tests. Sensitive tests get **Release sensitive result…**, a dialog with initial focus on **Not now**, the required checkbox, and **Release** disabled until it is checked (`confirmSensitive`).
+  - Once released, the view shows the badge "Released to patient hh:mm".
+  - A crafted or unassigned URL shows the 403 page.
+- **Patient (#13)**: My tests cards (newest first) with the vertical `StepTracker`, "Updated hh:mm", `status.line` (with an amber clock icon when old or missing, D41) and **Refresh**.
+  - A released result has **See result**. That calls `requestResultCode`, and the dialog shows "We sent a 6-digit code to •••• {last4}." and the demo strip "Demo: your code is {code}. No real SMS is sent."
+  - Then come the Code field, **Show result** (`revealResult`), **Send a new code**, and the server's wrong/expired messages inline. The value is shown with "Talk to your doctor about what this means."
+  - My details comes from `getMyDetails()`.
+- **Shared additions**:
+  - `components/workflow.ts` (`benchNext`, `outsideRange`, `totalKes`, reason and method labels).
+  - `components/toast.tsx` (`role="status"`, provided in my four role layouts).
+  - `components/or-forbidden.ts` (`AccessDenied` → `forbidden()`).
+  - `components/row-search.tsx`.
+  - One prop on `components/dialog.tsx`: `confirmDisabled`.
+- Every page wraps its read in its own `<Suspense>`. Without it, Next reported "uncached data … outside `<Suspense>`" on client navigation between pages of a role, because the layout's boundary does not cover them.
+- Mutations use `useActionState`; `moveTest` calls `refresh()`, so rows move or leave without a reload. Errors show inline (`role="alert"`).
+
+## Tests
+`components/workflow.test.ts` (8 tests), written red first: "Cannot find module './workflow'", then green. I chose the seams myself (no channel to the human): the lab's next step per step, out-of-range, and the paid-today total.
+- `npm test`: **15 files, 206 tests pass.**
+- `npm run build`: passes. Every route of mine is ◐. It first failed on the backend's in-progress `lib/pilot-request.ts` because the generated Prisma client was out of date for their new `PilotRequest` model. I ran `npx prisma generate` (no source change), and the build passed.
+
+## Browser evidence (playwright-cli, Edge), `screens/s3-*.png`
+| Gate step | Result | Screens |
+|---|---|---|
+| Lab: verify without a value | refused: "Fill in every field before verifying." | `s3-lab-verify-refused-without-value-1440` |
+| Lab: Baraka Otieno (34) FBC, 9.8 g/dL, Save and verify | toast "Full blood count verified and sent to Dr …", row left the bench | `s3-lab-verified-toast-1440` |
+| Lab: one click Start analysis (Wekesa Simiyu FBC) | row now In analysis | `s3-lab-one-click-advanced-row` |
+| Lab: send back Kazungu Baya LFT, haemolysed | "Choose a reason." first, then toast; listed on Sent back | `s3-lab-send-back-dialog-1440`, `s3-lab-sent-back-toast-1440`, `s3-lab-sent-back-tab-1440` |
+| Accounts: Kirimi Murithi stool microscopy, M-Pesa | "Paid: Stool microscopy, KES 400, M-Pesa."; on Paid today; no value text on the page | `s3-accounts-*` |
+| Doctor: sensitive dialog (Faith's pregnancy test, not released) | focus on Not now; Release disabled until checked | `s3-doctor-sensitive-release-dialog-1440` |
+| Doctor: release Baraka (34) FBC | "Released. Baraka Otieno can now see this result after an SMS code."; "Released to patient 01:56" | `s3-doctor-result-view-1440`, `s3-doctor-released-1440` |
+| Patient Baraka: See result → wrong code → right code | "That code doesn't match. Try again.", then 9.8 g/dL | `s3-patient-code-dialog-390`, `-wrong-code-`, `-result-revealed-` |
+| Patient: 5 wrong codes on the Malaria rapid test, then the right code | refused "This code has expired. Send a new one."; no value | `s3-patient-locked-after-5-wrong-390` |
+| Forbidden (real `forbidden()`) | lab → `/accounts`; patient → `/doctor`; doctor → crafted `/doctor/patients/<unknown id>` | `s3-forbidden-*` |
+
+Also captured: `s3-lab-bench-queue`, `s3-lab-to-verify`, `s3-doctor-new-results`, `s3-doctor-my-patients`, `s3-patient-my-tests-390`, `s3-patient-my-details-390`. All were taken after the brand-colour token change.
+
+## Open questions (for the human)
+1. **Lab "Enter result" shows no reference range.** At In analysis the contract sends `value: not_ready`, so the range is not available to the lab before verify. Should `getBench` send the range for In analysis?
+2. **Not built because nothing in the contract would store them:** the lab "Comment" field and **Save draft**, the send-back "Note", the M-Pesa code and Insurer (checked at the desk and not saved), and the doctor's "Order a test" (not in this task). Also the patient's "Normal / Outside the usual range" line, because `revealResult` returns no range, and the patient-code QR on My details, because there is no QR library.
+3. **The doctor "New" tag** is on every row: nothing records whether a result has been opened.
+4. **The "Not my patient" check used an unknown id.** The doctor UI never exposes another patient's id. An assigned-other-doctor id is covered by `lib/access.test.ts`.
+5. **Doctor display name** reads "Dr Kamau Doctor" (the Clerk test user's first and last name). Set the last name in Clerk.
+
+## Tools (S3)
+- Port 3230 was not usable: Next 16 allows one `next dev` per project folder, and another agent's server was already on 3000 (PID 3384). I used that server (same working tree) and did not stop it.
+- The GitHub MCP server failed to connect; `gh` worked.
+- Seeded data was changed by the gate steps (one FBC verified and released, one LFT sent back, one test paid, one test advanced, one Malaria code locked). The lead reseeds.

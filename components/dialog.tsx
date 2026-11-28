@@ -12,11 +12,12 @@ type Props = {
   confirmLabel?: string;
   cancelLabel?: string;
   safe?: boolean;
+  confirmDisabled?: boolean;
 };
 
 const BUTTON = "min-h-11 rounded-md px-4 font-bold";
 
-export function Dialog({ title, children, open, onClose, trigger, action, confirmLabel = "Confirm", cancelLabel = "Cancel", safe }: Props) {
+export function Dialog({ title, children, open, onClose, trigger, action, confirmLabel = "Confirm", cancelLabel = "Cancel", safe, confirmDisabled }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   const [selfOpen, setSelfOpen] = useState(false);
@@ -70,7 +71,7 @@ export function Dialog({ title, children, open, onClose, trigger, action, confir
               <div>{children}</div>
               <div className="flex flex-wrap justify-end gap-3">
                 {cancel}
-                <button type="submit" className={`${BUTTON} bg-accent text-accent-ink hover:brightness-110`}>{confirmLabel}</button>
+                <button type="submit" disabled={confirmDisabled} className={`${BUTTON} bg-accent text-accent-ink hover:brightness-110 disabled:opacity-50`}>{confirmLabel}</button>
               </div>
             </form>
           ) : (

@@ -1,5 +1,3 @@
-// Pure normalisers for the reception search box. No I/O.
-
 /** "0712 345 678", "254712345678", "+254 712 345678" → "+254712345678". null if not a Kenyan mobile. */
 export function normalisePhone(q: string): string | null {
   const digits = q.replace(/[\s\-()]/g, "");

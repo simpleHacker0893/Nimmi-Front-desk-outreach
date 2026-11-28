@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { currentUser } from "@clerk/nextjs/server";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { db } from "./db";
 import type { AccessAction, AccessOutcome } from "./generated/prisma/enums";
 import { decide, isRole, type Need, type Relationship, type Role } from "./policy";
@@ -40,10 +40,7 @@ type LogEntry = {
   outcome: AccessOutcome;
 };
 
-/**
- * Append one access-log row. Exported for lib/test-data.ts only, for events that follow an
- * authorisation already made here (each value shown, an unknown patient code, a step change).
- */
+// For lib/test-data.ts only: events that follow an authorisation already made here.
 export async function recordAccess(viewer: Viewer, entry: LogEntry): Promise<void> {
   await db.accessLog.create({
     data: {
@@ -57,7 +54,7 @@ export async function recordAccess(viewer: Viewer, entry: LogEntry): Promise<voi
   });
 }
 
-/** The signed-in user, or null when signed out. Role comes only from Clerk publicMetadata.role. */
+// Role comes only from Clerk publicMetadata.role, which the app never writes (D31).
 export const readViewer = cache(async (): Promise<Viewer | null> => {
   const user = await currentUser();
   if (!user) return null;
@@ -72,14 +69,12 @@ export const readViewer = cache(async (): Promise<Viewer | null> => {
   return { userId: user.id, name, role, patientId };
 });
 
-/** The signed-in user; a signed-out request goes to sign-in. */
 export async function getViewer(): Promise<Viewer> {
   const viewer = await readViewer();
   if (!viewer) redirect("/sign-in");
   return viewer;
 }
 
-/** List-level needs (search, worklist, bench, billing, my patients, my tests). Logs, then throws on denial. */
 export async function requireNeed(need: Need): Promise<Viewer> {
   const viewer = await getViewer();
   const rel: Relationship = { self: viewer.patientId !== null, assigned: false };
@@ -89,7 +84,6 @@ export async function requireNeed(need: Need): Promise<Viewer> {
   return viewer;
 }
 
-/** The viewer's relationship to a patient: themselves, or an open assignment on any of the patient's visits. */
 async function relationshipTo(viewer: Viewer, patient: { id: string; clerkUserId: string | null }): Promise<Relationship> {
   const self = viewer.role === "patient" && patient.clerkUserId === viewer.userId;
   let assigned = false;
@@ -103,11 +97,7 @@ async function relationshipTo(viewer: Viewer, patient: { id: string; clerkUserId
   return { self, assigned };
 }
 
-/**
- * Per-patient needs (status, value, move). Loads the relationship, decides, and writes the
- * access-log row (allowed, denied or not_found) before it returns or throws.
- * An unknown patient throws AccessDenied too, so ids cannot be probed.
- */
+// The log row is written before returning or throwing. An unknown patient also throws, so ids can't be probed.
 export async function requirePatient(
   patientId: string,
   need: Need,
@@ -127,10 +117,7 @@ export async function requirePatient(
   return { viewer, rel };
 }
 
-/**
- * Same decision as requirePatient for a viewer and relationship already loaded (for example, one
- * row of a list). Logs and throws on denial. Used by test-data so lists don't re-query per row.
- */
+// requirePatient for a relationship already loaded, so lists don't re-query per row.
 export async function authorise(
   viewer: Viewer,
   rel: Relationship,
@@ -140,4 +127,13 @@ export async function authorise(
   const allowed = decide(viewer.role, need, rel);
   await recordAccess(viewer, { ...ids, action: ACTION_FOR[need], outcome: allowed ? "allowed" : "denied" });
   if (!allowed) throw new AccessDenied(need);
+}
+
+// The role layouts' guard. A UX convenience, not the boundary, but the 403 screen says the attempt
+// was recorded, so it is. AccessLog has no route column; a role area is a list-level view.
+export async function requireRole(role: Role): Promise<Viewer> {
+  const viewer = await getViewer();
+  if (viewer.role === role) return viewer;
+  await recordAccess(viewer, { action: "view_worklist", outcome: "denied" });
+  forbidden();
 }

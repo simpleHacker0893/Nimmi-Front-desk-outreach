@@ -22,8 +22,6 @@ const NONE: Relationship = { self: false, assigned: false };
 const ASSIGNED: Relationship = { self: false, assigned: true };
 const SELF: Relationship = { self: true, assigned: false };
 
-// ---------------------------------------------------------------------------
-// Selects
 
 const PATIENT_SELECT = {
   id: true,
@@ -91,8 +89,6 @@ function toRow(t: AnyTest): TestRow {
   return row;
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
 
 /** Doctor display names from Clerk, once per page. The patient sees "Dr {surname}" only. */
 async function doctorNames(ids: string[], forPatient: boolean): Promise<Map<string, string>> {
@@ -112,7 +108,6 @@ async function doctorNames(ids: string[], forPatient: boolean): Promise<Map<stri
   return names;
 }
 
-/** Patients this viewer has an open assignment for (doctor, nurse). */
 async function assignedPatientIds(viewer: Viewer): Promise<Set<string>> {
   if (viewer.role !== "doctor" && viewer.role !== "nurse") return new Set();
   const rows = await db.staffAssignment.findMany({
@@ -140,10 +135,7 @@ function startOfTodayEAT(now: Date): Date {
 
 type Projected = { card: TestCard; patientId: string; test: AnyTest };
 
-/**
- * Project rows for one viewer, with a relationship per patient. Logs every value actually shown
- * (view_value, allowed): the decision itself was made by requireNeed/requirePatient.
- */
+// Logs every value actually shown (view_value, allowed); the decision was made by requireNeed/requirePatient.
 async function project(
   viewer: Viewer,
   tests: AnyTest[],
@@ -187,8 +179,6 @@ function toRows(viewer: Viewer, projected: Projected[], relFor: (id: string) => 
   }));
 }
 
-// ---------------------------------------------------------------------------
-// Reads (Server Components). AccessDenied → the page calls forbidden().
 
 export async function searchPatients(q: string): Promise<SearchResult> {
   const viewer = await requireNeed("search");
@@ -235,7 +225,6 @@ export async function searchPatients(q: string): Promise<SearchResult> {
   return { kind: "list", patients: patients.map((p) => toIdentity(p, viewer.role, NONE, "list", now)) };
 }
 
-/** One patient's tests (last 30 days), flagged first. Reception, nurse, assigned doctor, the patient. */
 export async function getPatientTests(patientId: string): Promise<{ patient: PatientIdentity; tests: TestCard[] }> {
   const { viewer, rel } = await requirePatient(patientId, "status");
   const now = new Date();
@@ -255,7 +244,6 @@ export async function getPatientTests(patientId: string): Promise<{ patient: Pat
 
 const FLAGGABLE: TestStep[] = ["ordered", "paid", "sent_back", "sample_collected", "in_analysis", "released_to_doctor"];
 
-/** Old and missing tests across the hospital (reception, nurse). No values. */
 export async function getWorklist(): Promise<WorklistRow[]> {
   const viewer = await requireNeed("worklist");
   const now = new Date();
@@ -338,7 +326,6 @@ export async function getMyTests(): Promise<TestCard[]> {
   return (await project(viewer, tests, () => SELF, now)).map((p) => p.card);
 }
 
-/** The signed-in patient's own details (My details). */
 export async function getMyDetails(): Promise<PatientIdentity> {
   const viewer = await getViewer();
   if (viewer.role !== "patient" || !viewer.patientId) {
@@ -362,8 +349,6 @@ export async function listTestTypes(): Promise<
   });
 }
 
-// ---------------------------------------------------------------------------
-// Writes (called only from app/actions.ts). Role and relationship always come from the session.
 
 const fail = <T>(error: ErrorCode, message: string): ActionResult<T> => ({ ok: false, error, message });
 

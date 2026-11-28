@@ -1,17 +1,24 @@
-import { ListPage } from "../../_shared/list-page";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton";
+import { orForbidden } from "@/components/or-forbidden";
+import { getBench } from "@/lib/test-data";
+import { BenchTable } from "../bench-table";
 
-// TODO(S3): rows from getBench('verify').
+async function ToVerifyContent() {
+  const rows = await orForbidden(getBench("verify"));
+  return (
+    <>
+      <h1 className="mb-6 text-2xl font-bold">To verify</h1>
+      <BenchTable rows={rows} caption="Results waiting to verify" emptyText="Nothing waiting to verify." />
+    </>
+  );
+}
+
+// Each page streams its own read: the role layout's boundary doesn't cover navigations between pages.
 export default function ToVerify() {
   return (
-    <ListPage
-      title="To verify"
-      caption="Results waiting to verify"
-      columns={[
-        { key: "patient", header: "Patient" },
-        { key: "test", header: "Test" },
-        { key: "saved", header: "Saved at" },
-      ]}
-      emptyText="Nothing waiting to verify."
-    />
+    <Suspense fallback={<PageSkeleton />}>
+      <ToVerifyContent />
+    </Suspense>
   );
 }

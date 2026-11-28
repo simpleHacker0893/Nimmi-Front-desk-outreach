@@ -1,12 +1,10 @@
-import { forbidden } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { getViewer } from "@/lib/access";
+import { requireRole } from "@/lib/access";
 import type { Role } from "@/lib/policy";
 import { PageSkeleton } from "./page-skeleton";
 
 async function Gate({ role, children }: { role: Role; children: ReactNode }) {
-  const viewer = await getViewer();
-  if (viewer.role !== role) forbidden();
+  await requireRole(role);
   return children;
 }
 

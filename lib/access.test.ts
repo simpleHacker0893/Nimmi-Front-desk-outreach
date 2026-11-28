@@ -13,6 +13,9 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT ${url}`);
   },
+  forbidden: () => {
+    throw new Error("FORBIDDEN");
+  },
 }));
 vi.mock("./db", () => ({
   db: {
@@ -35,7 +38,7 @@ vi.mock("./db", () => ({
   },
 }));
 
-import { AccessDenied, requireNeed, requirePatient } from "./access";
+import { AccessDenied, requireNeed, requirePatient, requireRole } from "./access";
 
 const signIn = (id: string, role: unknown) => {
   clerk.user = { id, fullName: `User ${id}`, publicMetadata: role === undefined ? {} : { role } };
@@ -162,5 +165,21 @@ describe("requireNeed", () => {
     expect((await requireNeed("myTests")).patientId).toBe("pat_baraka34");
     signIn("user_unlinked", "patient");
     await expect(requireNeed("myTests")).rejects.toBeInstanceOf(AccessDenied);
+  });
+});
+
+describe("requireRole (the role-area layouts)", () => {
+  it("a wrong role gets the 403 screen, and the attempt is recorded as the screen says (#14)", async () => {
+    signIn("user_rec", "receptionist");
+    await expect(requireRole("doctor")).rejects.toThrow("FORBIDDEN");
+    expect(rows.logs).toEqual([
+      { actorUserId: "user_rec", actorRole: "receptionist", patientId: null, labTestId: null, action: "view_worklist", outcome: "denied" },
+    ]);
+  });
+
+  it("the right role passes and writes nothing: the page's own reads log themselves", async () => {
+    signIn("user_drkamau", "doctor");
+    expect((await requireRole("doctor")).userId).toBe("user_drkamau");
+    expect(rows.logs).toEqual([]);
   });
 });

@@ -7,7 +7,6 @@ export type Role = (typeof ROLES)[number];
 /** The viewer's relationship to one patient: it is them, or they are an assigned clinician on an open assignment. */
 export type Relationship = { self: boolean; assigned: boolean };
 
-/** List-level needs (no single patient) and per-patient needs. */
 export type Need =
   | "search"
   | "worklist"
@@ -51,9 +50,6 @@ export function decide(role: Role | null, need: Need, rel: Relationship = NO_REL
   return rule ? rule(rel) : false;
 }
 
-// ---------------------------------------------------------------------------
-// Projection rules: what a role may see of a patient it is allowed to see.
-
 export const CONFIDENTIAL_TEST_NAME = "Confidential test";
 
 /** D37: a sensitive test's real name is for the doctor, the lab, assigned nurses and the patient themselves. */
@@ -92,8 +88,7 @@ export function identityView(role: Role | null, rel: Relationship, where: "list"
   }
 }
 
-// ---------------------------------------------------------------------------
-// The shell: one sidebar, per-role items (UX §1, D36). `icon` is a lucide-react icon name.
+// One sidebar, per-role items (UX §1, D36). `icon` is a lucide-react icon name.
 
 export type NavItem = { href: string; label: string; icon: string };
 

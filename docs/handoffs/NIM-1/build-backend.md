@@ -87,3 +87,53 @@ The GitHub, Confluence and aws MCP servers did not connect; none was needed. A p
 7. **Patient sees a sensitive test's real name** in their own list (D37 masks it only for reception, accounts and non-assigned nurses). Confirm.
 8. **The doctor nav** has "New results" and "My patients". The UX "Order a test" item isn't in the 02-design route map (ordering is on `/doctor/patients/[patientId]`), so it isn't in `NAV`.
 9. **A nurse's full national ID and SHA number** for assigned patients (UX §11) isn't possible with the contract's `*Last4` fields. Nurses see last 4.
+
+---
+
+## Follow-up: S2/S3 support (2026-11-29, second run)
+
+### Issue #14: the forbidden screen's "This attempt was recorded" is now true
+- `lib/access.ts` adds `requireRole(role): Promise<Viewer>`. If the viewer's role matches, it returns the viewer and logs nothing, because the page's own reads log themselves. Otherwise it writes `AccessLog { action: view_worklist, outcome: denied, patientId: null }` and calls `forbidden()`.
+- **Wiring:** all six role layouts render `components/role-gate.tsx`, so the one-line change is there (`await requireRole(role)` replaces `getViewer()` + `forbidden()`). The layouts themselves are unchanged.
+- **The route isn't stored.** `AccessLog` has no route column, and no `AccessAction` fits a page visit, so a denied role area is logged as a list-level view (`view_worklist`) with the actor and role. See open question 10.
+- Test (red first: `requireRole is not a function`, then green), in `lib/access.test.ts`:
+  - a receptionist opening a doctor area gets `FORBIDDEN` and one `denied` row
+  - the right role passes and writes no row
+
+### Live checks against the seeded Neon database
+`scripts/live/search.check.ts`, run with `npx vitest run -c scripts/live/vitest.config.ts`. It is not part of `npm test`. It runs the real `searchPatients` through `lib/db.ts`, with only Clerk stubbed (a receptionist, `user_livecheck`). `.env` is loaded by dotenv at runtime and was never opened. It writes real `AccessLog` rows as `user_livecheck`. **No SQL fix was needed.**
+```
+"barak"          -> Baraka Otieno (34), Baraka Otieno (61)
+"otieno"         -> Otieno Ouma (12), Baraka Otieno (34), Baraka Otieno (61)
+"Baraka Otieno"  -> Baraka Otieno (34), Baraka Otieno (61), Otieno Ouma (12)
+"Barak Otienno"  -> Baraka Otieno (34), Baraka Otieno (61), Otieno Ouma (12)
+"0787 538069"    -> Baraka Otieno (34)
+"29084830"       -> {"kind":"direct","patientId":"pat00017etjyrr4"}     (national ID)
+"sha48168665"    -> {"kind":"direct","patientId":"pat00017etjyrr4"}     (SHA number)
+"nmk 3n0m 1e1g"  -> {"kind":"direct","patientId":"pat00017etjyrr4"}     (patient code)
+"NMK-HVVX-E2XR" (revoked) -> {"kind":"list","patients":[]}  and AccessLog scan_patient_code/not_found
+ Test Files  1 passed (1)
+      Tests  7 passed (7)
+```
+
+### Comment trim and Ponytail
+Ponytail (`/ponytail-review`) isn't available in this session, so I applied its rules by hand.
+- **Comments removed from `lib/`:** banner comments and comments that restate the code, in `access.ts`, `test-data.ts`, `tests/index.ts`, `policy.ts` and `search-input.ts`. Domain, privacy and workaround comments stay.
+- **Dead code:** a scan for lib exports that are used nowhere found none worth removing. The single-use ones are:
+  - contract reads the frontend is still wiring (`getPatientTests`, `getMyDetails`, `listTestTypes`)
+  - form constants (`SEND_BACK_REASONS`, `PAYMENT_METHODS`)
+  - types of exported functions
+
+### Output
+```
+> npm test
+ Test Files  12 passed (12)
+      Tests  191 passed (191)
+> npx tsc --noEmit
+no errors in lib/, app/actions.ts, proxy.ts or components/role-gate.tsx. While the frontend agents were mid-write,
+errors showed only in their new files (app/(dashboard)/_shared/find-patient.tsx, reception/_parts/patient-panel.tsx: modules not yet created).
+```
+
+### Open questions (added)
+10. **Route in the access log:** the issue asks for the denied route to be recorded. That needs an `AccessLog.route String?` column, or a `view_page` action, which is a migration for the data engineer. Until then a denied role area is logged as `view_worklist`/`denied` with no route. Add it?
+11. **National ID and SHA lookups** open the patient directly but are logged only as `search`/`allowed`, with no `patientId`. Patient-code lookups log `scan_patient_code` with the patient. Should ID and SHA lookups log the patient they opened too?

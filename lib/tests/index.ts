@@ -50,7 +50,6 @@ export const PRE_COLLECTION_CLOCK_MIN = 30;
 /** Released to doctor, routine tests: the doctor has a day to release (domain §3). */
 export const DOCTOR_RELEASE_CLOCK_MIN = 24 * 60;
 
-/** "1 h 25 min", "25 min", "2 h". */
 export function formatDuration(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -60,9 +59,7 @@ export function formatDuration(minutes: number): string {
 
 type LineInput = { name: string; left: string };
 type StepRule = {
-  /** Clock length in minutes, or null when the step has no clock. */
   clock: (t: TestFacts, viewerRole: Role | null) => number | null;
-  /** When the clock started. */
   clockStart: (t: TestFacts) => Date;
   chase: Chase;
   line: (i: LineInput) => string;
@@ -159,10 +156,7 @@ function expectedReadyAt(t: TestFacts, now: Date): Date | null {
   return new Date(now.getTime() + minutes * MINUTE);
 }
 
-/**
- * Where a test is and whether it is old or missing.
- * `viewerRole` only matters for D39: a sensitive result waiting for release flags to the doctor alone.
- */
+// `viewerRole` only matters for D39: a sensitive result waiting for release flags to the doctor alone.
 export function computeStatus(t: TestFacts, testName: string, now: Date, viewerRole: Role | null = null): TestStatus {
   const rule = RULES[t.step];
   const clock = rule.clock(t, viewerRole);
@@ -185,8 +179,7 @@ export function computeStatus(t: TestFacts, testName: string, now: Date, viewerR
   };
 }
 
-// ---------------------------------------------------------------------------
-// Step transitions (02-design §4). Anything not in this table is INVALID_TRANSITION.
+// 02-design §4. Anything not in this table is INVALID_TRANSITION.
 
 export type PaymentMethod = "cash" | "mpesa" | "insurance" | "sha";
 export const PAYMENT_METHODS: readonly PaymentMethod[] = ["cash", "mpesa", "insurance", "sha"];
@@ -219,7 +212,6 @@ type Mover = (role: Role, rel: Relationship) => boolean;
 const assignedDoctor: Mover = (role, rel) => role === "doctor" && rel.assigned;
 const lab: Mover = (role) => role === "lab_technician";
 
-/** Returns the failing error code, or null when the input is fine. */
 type Extra = (i: MoveInput) => "VALIDATION" | "CONFIRM_REQUIRED" | null;
 type Transition = { from: (TestStep | null)[]; to: TestStep; who: Mover; extra?: Extra };
 
