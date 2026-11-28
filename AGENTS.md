@@ -22,6 +22,17 @@ Nimmi is an AI front-desk and outreach assistant for Kenyan hospitals. The desig
 - **Why a hard-to-reverse choice was made** → `docs/adr/`.
 - **Shipping a ticket** → run the `ship-ticket` skill with a key from `docs/tickets/` (or `claude --agent scrum-master`). The role agents live in `.claude/agents/`, and their handoffs go in `docs/handoffs/<KEY>/`.
 
+## Code style (required)
+
+- **Write less code.** Reuse what exists (our modules, the standard library, the platform) before adding anything. Ponytail is installed; run `/ponytail-review` on a diff before review.
+- **Comment sparingly.** Add a comment only where the *why* isn't obvious from the code: a domain rule, a privacy guard, a workaround. Leave out comments that restate the code, banner comments, and commented-out code.
+
+## Testing (required)
+
+- **Implement with the `mattpocock-skills:tdd` skill:** red → green → refactor, and show the failing test first.
+- **Unit tests use vitest** (`npm test`), placed next to the code (`lib/**/*.test.ts`).
+- **End-to-end tests use the Playwright CLI** (`playwright-cli`, with its skill). Sign in with the demo Clerk accounts (`…+clerk_test@example.com`, code `424242`). Save evidence screenshots to `docs/handoffs/<KEY>/screens/`.
+
 ## Stack facts
 
 - Next.js 16 App Router with Cache Components: read the guide in `node_modules/next/dist/docs/` before writing routing or caching code. With Cache Components, a route opts into request time with `await connection()`; the `dynamic` segment config is rejected.

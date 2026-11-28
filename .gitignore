@@ -46,3 +46,14 @@ next-env.d.ts
 # prisma generated client
 /lib/generated/
 .neon
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
+
+.vercel
+.env*
+
+# clerk local state
+.clerk/
+
+# local demo credentials (never commit)
+*.local.json

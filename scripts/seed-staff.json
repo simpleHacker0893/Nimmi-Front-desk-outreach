@@ -1,0 +1,22 @@
+{
+  "_readme": "Clerk userIds of the demo accounts (a userId is not a secret). Replace each user_PLACEHOLDER_* with the real id from the Clerk dashboard, set the same role in that user's publicMetadata.role, then run `npm run db:seed`. Placeholders still in place: the seed runs, but nobody can sign in as that user. The first doctor is Dr Kamau and is assigned to Baraka Otieno (34).",
+  "receptionist": [
+    "user_3Mkp8xnQn7K8nzKOodUgEgLho3k"
+  ],
+  "nurse": [
+    "user_3Mkp9XSUyW9PceexflLkKKJe4nG"
+  ],
+  "doctor": [
+    "user_3MkpA5s03ZMBlySvwfkb2QjnP3h"
+  ],
+  "lab_technician": [
+    "user_3MkpAXjTPuLqdWhavavORWgf9Vs"
+  ],
+  "accounts_officer": [
+    "user_3MkpAzIvRoQLOs3vT6VhnAkWNKS"
+  ],
+  "patient": {
+    "Baraka Otieno (34)": "user_3MkpBvBkPHvDyjA3utXwpNqk7xJ",
+    "Wambui Njeri Macharia (29)": "user_3MkpCR1eMA08JgfgJNoP6seosqz"
+  }
+}

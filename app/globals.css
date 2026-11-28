@@ -1,26 +1,126 @@
 @import "tailwindcss";
 
+/* One light-dark() per token; the theme toggle sets data-theme on <html>, "System" removes it. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+
+  /* Guru Nanak Hospital brand tokens (founder-supplied; approximations until official guidelines arrive). */
+  --gnh-brand-blue: #1237d4;
+  --gnh-brand-blue-strong: #092ab8;
+  --gnh-brand-blue-light: #2d68f5;
+  --gnh-brand-yellow: #ffcc00;
+  --gnh-background: #f7f9fc;
+  --gnh-surface: #ffffff;
+  --gnh-surface-muted: #eff4fa;
+  --gnh-border: #dce4ef;
+  --gnh-text: #172033;
+  --gnh-text-secondary: #526176;
+  --gnh-success: #16845b;
+  --gnh-success-bg: #e8f6ef;
+  --gnh-warning-bg: #fff7e5;
+  --gnh-danger: #c62828;
+  --gnh-danger-bg: #fdecec;
+  --gnh-info-bg: #eaf2ff;
+  --gnh-brand-gradient: linear-gradient(135deg, var(--gnh-brand-blue), var(--gnh-brand-blue-light));
+  --gnh-shadow-brand: 0 8px 24px rgb(18 55 212 / 0.12);
+
+  --brand-blue: var(--gnh-brand-blue);
+  --brand-gold: var(--gnh-brand-yellow);
+  --brand-navy: var(--gnh-brand-blue-strong);
+
+  --surface: light-dark(var(--gnh-background), #0b1226);
+  --surface-raised: light-dark(var(--gnh-surface), #121b36);
+  --surface-sunken: light-dark(var(--gnh-surface-muted), #080d1c);
+  --ink: light-dark(var(--gnh-text), #f5f8ff);
+  /* Supplied --gnh-text-muted (#718096) is 4.0:1 on white, below AA; secondary text is used instead. */
+  --muted: light-dark(var(--gnh-text-secondary), #a9b4c8);
+  --line: light-dark(var(--gnh-border), #24304d);
+  --line-strong: light-dark(#718096, #6b7894);
+
+  --accent: light-dark(var(--gnh-brand-blue), #8fa6ff);
+  --accent-strong: light-dark(var(--gnh-brand-blue-strong), #b3c2ff);
+  --accent-ink: light-dark(#ffffff, #0b1226);
+  --accent-soft: light-dark(var(--gnh-info-bg), #1a2a66);
+
+  --step-done: var(--accent);
+  /* Yellow is 1.5:1 on white, so it is only ever a fill with an ink edge or ink text. */
+  --step-current: var(--gnh-brand-yellow);
+  --step-todo: light-dark(#718096, #6b7894);
+
+  /* Supplied --gnh-warning (#b7791f) is 3.4:1 as text; darkened for text on its own background. */
+  --old: light-dark(#9a5d00, #fdb022);
+  --old-soft: light-dark(var(--gnh-warning-bg), #3d2410);
+  --missing: light-dark(#6941c6, #b9a6ff);
+  --missing-soft: light-dark(#f1edfb, #2a1f4d);
+  --sentback: light-dark(var(--gnh-danger), #ff8fab);
+  --sentback-soft: light-dark(var(--gnh-danger-bg), #3d1020);
+  --ok: light-dark(var(--gnh-success), #5fd3a0);
+  --ok-soft: light-dark(var(--gnh-success-bg), #0f3326);
+
+  /* Clinical red for the ECG pulse motif and small live/vital accents; never for large fills or body text. */
+  --pulse: light-dark(#d62839, #ff6b78);
+  --pulse-soft: light-dark(#fdecee, #3d1218);
+  --pulse-gradient: linear-gradient(90deg, var(--ok), var(--pulse));
 }
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-surface: var(--surface);
+  --color-raised: var(--surface-raised);
+  --color-sunken: var(--surface-sunken);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-strong);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-pulse: var(--pulse);
+  --color-pulse-soft: var(--pulse-soft);
+  --color-step-done: var(--step-done);
+  --color-step-current: var(--step-current);
+  --color-step-todo: var(--step-todo);
+  --color-old: var(--old);
+  --color-old-soft: var(--old-soft);
+  --color-missing: var(--missing);
+  --color-missing-soft: var(--missing-soft);
+  --color-sentback: var(--sentback);
+  --color-sentback-soft: var(--sentback-soft);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-gold: var(--brand-gold);
+  --color-brand-navy: var(--brand-navy);
+
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-atkinson-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* Sidebar collapsed (set on <html> before paint by the inline script in app/layout.tsx). */
+@custom-variant collapsed (&:where([data-sidebar="collapsed"], [data-sidebar="collapsed"] *));
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+::selection { background: var(--accent-soft); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, textarea { caret-color: var(--accent); }
+a { text-underline-offset: 0.2em; }
+html { scrollbar-color: var(--line-strong) transparent; }
+
+/* Patient bottom tab bar sits over the page on phones; keep content clear of it. */
+@media (max-width: 767px) {
+  body:has(#tabbar) main { padding-bottom: 5.5rem; }
+}
+
+dialog::backdrop { background: rgb(9 42 184 / 0.35); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }

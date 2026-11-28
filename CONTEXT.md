@@ -6,6 +6,8 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Pilot hospital**: Guru Nanak Ramgarhia Sikh Hospital, Nairobi. The first deployment. Profile: `docs/research/pilot-hospital.md`.
 
+**Pilot request**: a hospital's request, sent from the landing page's "Bring Nimmi to your hospital" form, to run Nimmi there: hospital name, contact person, phone, and optionally email. It holds no patient data (D53). _Avoid:_ sign-up, lead.
+
 **Department**: a unit that receives work for a patient: reception, triage, a clinic, laboratory, radiology, pharmacy, billing, a ward.
 
 ## People
@@ -15,6 +17,8 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 **Identity cross-check**: telling same-name patients apart by comparing phone number, national ID and SHA number. Done by nurses and reception. Biometrics are a later phase.
 
 **Staff member**: anyone working at the hospital who signs in to Nimmi with email and password. Every staff member belongs to a department.
+
+**Lab technician**: the laboratory role. Collects samples where needed, runs tests, enters values, verifies them (which releases them to the doctor), and sends back rejected samples. There is no separate supervisor role in the proof of concept.
 
 **Accounts officer**: the finance-office role. Clears the billing gate (marks a request **paid**) and never sees clinical content or result values. _Avoid:_ account manager (that meant user administration, which lives in the Clerk dashboard, not Nimmi).
 
@@ -76,4 +80,12 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Result status vs result value**: the *status* is the current test step, and the patient and authorised staff can see it. The *value* is the actual finding, and it follows result release.
 
-**Result release**: a doctor's action that makes a result visible in the patient portal. An unreleased result is never shown to the patient. Viewing a released result needs a one-time SMS code.
+**Result release**: a doctor's action that makes a result visible in the patient portal. An unreleased result is never shown to the patient. Viewing a released result needs a **result code**.
+
+**Result code**: the 6-digit one-time code a patient enters to open a released result value. Valid for 10 minutes and stored hashed; 5 wrong attempts on a test lock that test for 10 minutes (D42). Simulated in the proof of concept: shown on screen instead of sent by SMS (D30). _Avoid:_ OTP, PIN, patient code (the patient code is the QR card).
+
+## Assistant
+
+**Ask Nimmi**: the assistant that answers test-status questions in plain language for the signed-in user (D55). It can see only what that user could see in Nimmi, through the same access checks and access log. Text first; voice later (D45).
+
+**Guardrail**: a check around Ask Nimmi that blocks or changes a question or an answer: tool scoping, input rails (jailbreak and prompt injection, off-topic, personal data in the prompt), output rails (content safety, no values for roles that may not see them, no diagnosis or treatment advice), applied per role (D55). _Avoid:_ filter, moderation.

@@ -1,4 +1,5 @@
-// Domain models are added once the spec is settled (see docs/design-decisions.md).
+// Nimmi domain model. Names follow CONTEXT.md; FHIR R4 mapping in docs/handoffs/NIM-1/05-data.md §6 (ADR 0001).
+// Access follows ADR 0002 / D27: there is no admin role, and staff live in Clerk (no Staff table).
 generator client {
   provider = "prisma-client"
   output   = "../lib/generated/prisma"
@@ -6,4 +7,213 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum Sex {
+  female
+  male
+  other
+  unknown
+}
+
+enum VisitType {
+  outpatient
+  inpatient
+  emergency
+}
+
+/// "Assigned clinician" (CONTEXT.md)
+enum ClinicianRole {
+  doctor
+  nurse
+}
+
+/// Clerk publicMetadata.role. No admin role (D27, D31).
+enum Role {
+  patient
+  receptionist
+  nurse
+  doctor
+  lab_technician
+  accounts_officer
+}
+
+/// Test step (CONTEXT.md). sent_back is a resting step (D38).
+enum TestStep {
+  ordered
+  paid
+  sample_collected
+  in_analysis
+  verified
+  released_to_doctor
+  released_to_patient
+  sent_back
+  cancelled
+}
+
+enum PaymentMethod {
+  cash
+  mpesa
+  insurance
+  sha
+}
+
+enum AccessAction {
+  search
+  view_worklist
+  view_status
+  view_value
+  scan_patient_code
+  release_to_patient
+  change_step
+  issue_result_code
+}
+
+enum AccessOutcome {
+  allowed
+  denied
+  not_found
+}
+
+/// FHIR Patient
+model Patient {
+  id                   String       @id @default(cuid())
+  name                 String // as registered; FHIR HumanName.text
+  dateOfBirth          DateTime     @db.Date
+  sex                  Sex
+  phone                String // E.164 (+2547XXXXXXXX / +2541XXXXXXXX); not unique (families share)
+  nationalId           String?      @unique // optional: children, emergencies (D40)
+  shaNumber            String?      @unique
+  patientCode          String       @unique // opaque, random; never derived from identity (D43)
+  patientCodeRevokedAt DateTime?
+  clerkUserId          String?      @unique // the patient's own portal sign-in (D35)
+  createdAt            DateTime     @default(now())
+  visits               Visit[]
+  accessLogs           AccessLog[]
+  resultCodes          ResultCode[]
+
+  @@index([phone])
+}
+
+/// FHIR Encounter
+model Visit {
+  id          String            @id @default(cuid())
+  patientId   String
+  patient     Patient           @relation(fields: [patientId], references: [id])
+  type        VisitType
+  startedAt   DateTime
+  endedAt     DateTime? // drives the outpatient "missing" rule
+  assignments StaffAssignment[]
+  labTests    LabTest[]
+
+  @@index([patientId, startedAt])
+}
+
+/// FHIR Encounter.participant. staffUserId is a Clerk userId (D31).
+model StaffAssignment {
+  id          String        @id @default(cuid())
+  visitId     String
+  visit       Visit         @relation(fields: [visitId], references: [id])
+  staffUserId String
+  role        ClinicianRole
+  assignedAt  DateTime      @default(now())
+  endedAt     DateTime?
+
+  @@index([staffUserId, endedAt])
+  @@index([visitId])
+}
+
+/// FHIR ActivityDefinition / ObservationDefinition. Canonical test name + aliases.
+model TestType {
+  id            String    @id @default(cuid())
+  canonicalName String    @unique
+  aliases       String[]
+  specimen      String
+  tatMinutes    Int // sample collected -> verified (domain-knowledge §3)
+  sensitive     Boolean   @default(false)
+  priceKes      Int // whole shillings
+  labTests      LabTest[]
+}
+
+/// A lab department request (not "order", CONTEXT.md). FHIR ServiceRequest + Task.
+model LabTest {
+  id                String         @id @default(cuid())
+  visitId           String
+  visit             Visit          @relation(fields: [visitId], references: [id])
+  testTypeId        String
+  testType          TestType       @relation(fields: [testTypeId], references: [id])
+  requestedByUserId String // Clerk userId of the doctor
+  currentStep       TestStep       @default(ordered)
+  stepEnteredAt     DateTime       @default(now()) // = latest TestEvent.at
+  sampleCollectedAt DateTime? // start of the TAT clock
+  paymentMethod     PaymentMethod?
+  value             String? // never selected for non-clinical roles
+  unit              String?
+  referenceLow      Decimal?
+  referenceHigh     Decimal?
+  createdAt         DateTime       @default(now())
+  events            TestEvent[]
+  accessLogs        AccessLog[]
+  resultCodes       ResultCode[]
+
+  @@index([visitId])
+  @@index([currentStep, stepEnteredAt])
+}
+
+/// Step history. Append-only (DB trigger in the init migration). FHIR Provenance / Task history.
+model TestEvent {
+  id          String    @id @default(cuid())
+  labTestId   String
+  labTest     LabTest   @relation(fields: [labTestId], references: [id])
+  fromStep    TestStep? // null on creation
+  toStep      TestStep
+  actorUserId String
+  actorRole   Role
+  reason      String? // required for sent_back and cancelled (checked in lib/)
+  at          DateTime  @default(now())
+
+  @@index([labTestId, at])
+}
+
+/// Access log. Append-only (DB trigger in the init migration). FHIR AuditEvent.
+model AccessLog {
+  id          String        @id @default(cuid())
+  actorUserId String
+  actorRole   Role? // null = signed in with no role assigned
+  patientId   String? // null for list-level views, searches, unknown-code scans
+  patient     Patient?      @relation(fields: [patientId], references: [id])
+  labTestId   String?
+  labTest     LabTest?      @relation(fields: [labTestId], references: [id])
+  action      AccessAction
+  outcome     AccessOutcome
+  at          DateTime      @default(now())
+
+  @@index([patientId, at])
+  @@index([actorUserId, at])
+}
+
+/// Simulated SMS one-time code for viewing a released result (D30, D42: 6 digits, 10 min, 5 attempts).
+model ResultCode {
+  id        String    @id @default(cuid())
+  labTestId String
+  labTest   LabTest   @relation(fields: [labTestId], references: [id])
+  patientId String
+  patient   Patient   @relation(fields: [patientId], references: [id])
+  codeHash  String // never the plain code
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([labTestId, createdAt])
+}
+
+/// D53: a hospital asking to pilot Nimmi, from the public landing page. Contacts only, never patient data.
+model PilotRequest {
+  id           String   @id @default(cuid())
+  hospitalName String
+  contactName  String
+  phone        String
+  email        String?
+  createdAt    DateTime @default(now())
 }

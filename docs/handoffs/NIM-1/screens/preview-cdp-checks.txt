@@ -1,0 +1,27 @@
+expanded: toggle aria-expanded: "true"
+current item aria-current: undefined
+after [: data-sidebar: "collapsed"
+after [: localStorage nimmi.sidebar: "collapsed"
+collapsed: sidebar width: "64px"
+after reload: data-sidebar: "collapsed"
+focused item: "|Where's my result?"
+theme toggle: data-theme: "light"
+theme toggle: stored: "light"
+theme toggle: body bg: "lab(98.2999 -1.26672 -0.532329)"
+? opens shortcuts dialog: true
+Esc closes dialog: true
+900px default (no stored pref): data-sidebar: undefined
+phone: sidebar hidden: "hidden"
+drawer: role: null
+drawer: aria-modal: null
+drawer: focus on first item: "menu-button|Open menu"
+drawer: Tab x6 stays inside (set of contains()): [false]
+drawer: Shift+Tab x3 stays inside: [false]
+Esc: drawer closed (role attr): null
+Esc: focus returned to: "|Dark"
+scrim click: drawer closed: null
+patient phone: menu button present: false
+patient phone: tab bar visible: "block"
+dialog: initial focus on safe button: "|Not now"
+dialog: focus returned to trigger: "|Demo: synthetic data only.Skip to conten"
+signed-out /reception ends at: "/sign-in"

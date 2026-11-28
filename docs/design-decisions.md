@@ -88,6 +88,7 @@ New documents: `domain-knowledge.md`, `prd.md`, `sprints.md`. Deadline: **4 hour
 | # | Topic | Status | Decision |
 |---|-------|--------|----------|
 | D28 | Hospital roles for the proof of concept | 🟡 | **Patient, receptionist, doctor, lab technician, nurse, accounts manager**, and possibly the **health records officer**. With no lab supervisor, the lab technician also verifies (option A behaviour). Still to settle: the nurse's part in the result flow, and whether the health records officer is in or out. |
+| D36 | UI shell | ✅ | Each role gets its own **dashboard** with a **collapsible sidebar** (role-specific navigation). Design with the design skills; keep code small (Ponytail); critique the front end with Impeccable and a Claude review before submission. |
 | D35 | Patient sign-in | ✅ | Patients sign in with **email or phone number** (one-time code) through Clerk. Staff sign in with email and password (D9). Demo accounts use Clerk test numbers/emails (code `424242`). |
 | D33 | Health records officer and duplicates | ✅ | Health records officer is roadmap only. Nurses (and reception) tell same-name patients apart by cross-checking **phone number, national ID and SHA number**. Biometrics and face identification are a later phase; they're unreliable in hospitals (injured fingers, patients who can't speak or move). |
 | D34 | Patient code (QR) in the proof of concept | ✅ | **In scope**: scanning or typing the patient code finds the patient instantly and shows their tests' steps, under the same access control. Promoted from "stretch". |
@@ -100,6 +101,44 @@ New documents: `domain-knowledge.md`, `prd.md`, `sprints.md`. Deadline: **4 hour
 - **A, demo minimum (4 roles):** patient, receptionist, doctor, lab technologist. The lab technologist also verifies, and "paid" is pre-seeded.
 - **B, lab loop (7 roles, recommended):** A + lab supervisor, cashier, account manager.
 - **C, full front of house (10+ roles):** B + nurse, phlebotomist, health records officer, medical superintendent (aggregates only), data protection officer (access log).
+
+## Round 7: S0 design approval (2026-11-29)
+
+The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, and these answers to their open questions:
+
+| # | Decision |
+|---|---|
+| D37 | A sensitive test shows as **"Confidential test"** to reception, accounts and non-assigned nurses. Only the doctor, the lab and assigned nurses see its real name. |
+| D38 | A send-back rests at **Sent back** (with its reason), then returns to **Sample collected** once the sample is retaken. A sent-back test that is never retaken counts as **missing**. |
+| D39 | A sensitive result waiting for release flags to the **doctor only** after 24 h. It is never auto-released. |
+| D40 | Search identity shows name, age, the last 4 digits of the phone and national ID, and the SHA number. The national ID is optional (children, emergencies). |
+| D41 | Patients see "taking longer than usual" on old tests. |
+| D42 | Simulated SMS code: 6 digits, valid 10 minutes, 5 attempts. |
+| D43 | One revocable patient code per patient; no history table in the proof of concept. |
+| D44 | **No Kiswahili in code or UI.** All interface copy is English. This overrides the Kiswahili columns in `03-ux.md` and E3-S3/E6-S1 in the PRD. |
+| D45 | **Kiswahili and English happen in a voice AI agent.** It uses open-source models (Hugging Face or NVIDIA) to assist nurses, doctors and patients. **For the submission: roadmap only**, with the model choices named in the write-up (speech recognition: `microsoft/paza-whisper-large-v3-turbo` or `msingiai/sauti-asr`; speech output: `facebook/mms-tts-swh`, non-commercial; serving: NVIDIA Riva/NIM). **Stretch, only if S3 closes early:** a small nurse voice query ("where is Baraka's FBC?") that reads back the status. |
+| D46 | **Voice agent uses open-source (open-weight) models only:** no proprietary speech APIs. Speech recognition, speech output and any language model must be open models from Hugging Face or NVIDIA. They may run locally or on a host that serves the open weights (Hugging Face Inference, NVIDIA NIM). Licences are checked per model: `facebook/mms-tts-swh` is CC-BY-NC, which is fine for the proof of concept but not for commercial use. |
+| D47 | **Language models: NVIDIA Nemotron and Claude.** Nemotron (open) is the voice agent's language model: understanding English/Kiswahili questions and choosing the action. Claude models are also used. The split is proposed, not confirmed (🟡): Nemotron handles the voice loop, keeping speech in open models (D46); **Claude** (latest models, `claude-sonnet-5-5` for speed, `claude-opus-5-5` for hard reasoning) handles text tasks such as summarising a patient's tests for a doctor, and the build itself (Claude Code). Speech stays open-source either way. |
+| — | Demo accounts: the human approved creating them in Clerk with test emails. |
+
+## Round 8: landing, onboarding, demo access (2026-11-29)
+
+| # | Decision |
+|---|---|
+| D48 | **Public landing page** explains Nimmi (problem, how it works, privacy, who it's for), co-branded with Guru Nanak as text (no logo until assets arrive). |
+| D49 | **Patient onboarding** (first run, assumed shape 🟡): sign up with phone or email → link to the hospital record by entering the **patient code** from the card, confirmed by the last 4 digits of the registered phone → a 3-step intro (what you'll see, when values appear, privacy) → My tests. |
+| D50 | **One-click demo access:** the landing page has one card per role. Clicking a card signs in as that role's demo account through a Clerk sign-in token. The server only issues tokens for the 7 allowlisted demo accounts, and only while `DEMO_MODE=true`. This is acceptable because all data is synthetic; turn it off for any real deployment. |
+
+| D51 | **Palette follows Guru Nanak Hospital's website** (`gurunanakhospital.co.ke/css/style.css`): brand blue `#0621b4` is the primary/accent, gold `#f4cf16` is the current-step highlight (darkened to `#8a6d00` on light surfaces), navy `#012758` for bands, surface `#f2f3f5`, ink `#19232b`. Muted text is darker than the site's `#757f95`, which fails WCAG AA. All token pairs are ≥ 4.5:1 in light and dark. Their fonts (Roboto/Yantramanav) are **not** adopted; Atkinson Hyperlegible stays for legibility of codes and IDs. |
+| D52 | **Brand tokens replaced by the founder-supplied Guru Nanak set** (`--gnh-*`, supersedes D51 values): blue `#1237D4` (strong `#092AB8`, light `#2D68F5`), yellow `#FFCC00`, background `#F7F9FC`, text `#172033`, secondary `#526176`. AA adjustments: secondary text replaces `--gnh-text-muted` (4.0:1); old-flag text darkened from `#B7791F` (3.4:1) to `#9A5D00`; yellow is only a fill with an ink edge/text (1.5:1 on white). Dark mode is kept, derived from the same hues. |
+
+| D53 | **Hospital onboarding: option (b).** Full multi-hospital onboarding (setup wizard for catalogue, turnaround times and staff invites; hospital-scoped data) is **roadmap**. For the submission, the landing page gets a **"Bring Nimmi to your hospital"** section with a short pilot-request form (hospital name, contact person, phone, email optional), saved for follow-up. Public form: no patient data, and the input is validated server-side. |
+
+| D54 | **Landing visual language follows a founder-supplied hospital print-ad reference (layout only).** Takes from it: white canvas with a grey curve, a greyscale hero with one saturated focal accent, a bold brand-colour headline, an ECG pulse motif, and a solid brand footer band with icon contact items. The reference belongs to another real hospital, so its name, logo, copy and imagery are **not** reused. Colours map to Guru Nanak blue/yellow. Hero visuals are inline SVG (no photos). A new SVG **Nimmi logo** (an ECG line forming an N, with a yellow current-step dot) and an aligned grid footer. |
+
+| D55 | **"Ask Nimmi" assistant with guardrails** (pulls part of D45 into the submission, text first, voice later). An LLM from NVIDIA/Hugging Face (Nemotron per D47) answers status questions for each role. Guardrails sit in layers: (1) **tool scoping**: the model can only call `lib/test-data.ts` functions under the signed-in user's own session, so RBAC and the access log still apply; (2) **input rails**: jailbreak/prompt-injection detection, topic control (lab-test status only), PII in prompts; (3) **output rails**: content safety, no result values for roles that may not see them, no diagnosis or treatment advice; (4) per-role rail profiles. Model-based rails use NVIDIA NemoGuard (content safety, jailbreak detect, topic control) when `NVIDIA_API_KEY` is set; deterministic rails always run. |
+| D56 | **`/demo` page**: a dedicated page to try every role account (one-click sign-in cards plus credentials guidance, with no passwords on the page). |
+| D57 | **Documentation**: README rewritten with screenshots (landing, each role, privacy proof), setup, architecture, guardrails, and testing. |
 
 ## Research findings that constrain the design
 
