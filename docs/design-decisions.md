@@ -134,6 +134,8 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 
 | D53 | **Hospital onboarding: option (b).** Full multi-hospital onboarding (setup wizard for catalogue, turnaround times and staff invites; hospital-scoped data) is **roadmap**. For the submission, the landing page gets a **"Bring Nimmi to your hospital"** section with a short pilot-request form (hospital name, contact person, phone, email optional), saved for follow-up. Public form: no patient data, and the input is validated server-side. |
 
+| D54 | **Landing visual language follows a founder-supplied hospital print-ad reference (layout only).** Takes from it: white canvas with a grey curve, a greyscale hero with one saturated focal accent, a bold brand-colour headline, an ECG pulse motif, and a solid brand footer band with icon contact items. The reference belongs to another real hospital, so its name, logo, copy and imagery are **not** reused. Colours map to Guru Nanak blue/yellow. Hero visuals are inline SVG (no photos). A new SVG **Nimmi logo** (an ECG line forming an N, with a yellow current-step dot) and an aligned grid footer. |
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.
