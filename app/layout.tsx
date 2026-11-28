@@ -13,12 +13,12 @@ export const metadata: Metadata = {
   description: "Where's my result? Lab test tracking for hospital staff and patients.",
 };
 
-// Runs before paint so the theme and sidebar width never flash. Storage may be blocked: try/catch.
-const prePaint = `try{var d=document.documentElement,t=localStorage.getItem('nimmi.theme');if(t==='light'||t==='dark')d.dataset.theme=t;var s=localStorage.getItem('nimmi.sidebar');d.dataset.sidebar=s==='collapsed'||s==='expanded'?s:innerWidth<1024?'collapsed':'expanded'}catch(e){}`;
+// Runs before paint so the theme and sidebar width never flash. Light is the default; "system" must be chosen. Storage may be blocked: try/catch.
+const prePaint = `try{var d=document.documentElement,t=localStorage.getItem('nimmi.theme');if(t==='system')delete d.dataset.theme;else d.dataset.theme=t==='dark'?'dark':'light';var s=localStorage.getItem('nimmi.sidebar');d.dataset.sidebar=s==='collapsed'||s==='expanded'?s:innerWidth<1024?'collapsed':'expanded'}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${atkinson.variable} ${atkinsonMono.variable} h-full antialiased`}>
+    <html lang="en" data-theme="light" suppressHydrationWarning className={`${atkinson.variable} ${atkinsonMono.variable} h-full antialiased`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
       </head>

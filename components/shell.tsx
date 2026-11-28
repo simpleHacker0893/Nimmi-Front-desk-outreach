@@ -266,7 +266,7 @@ export function ThemeToggle() {
   const choose = (value: string) => {
     if (value === "system") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = value;
-    store("nimmi.theme", value === "system" ? null : value);
+    store("nimmi.theme", value);
   };
   return (
     <div role="group" aria-label="Theme" className="flex rounded-md border border-line p-0.5">
