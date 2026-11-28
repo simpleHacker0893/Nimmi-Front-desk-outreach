@@ -18,4 +18,4 @@ _Start the clock **T0** when the role option is chosen. Each sprint ends on a **
 - **Stretch (only if a gate closes early), in this order:** (1) a small nurse voice query that reads back a test's status (D45); (2) a test-name alias search ("CBC" finds "Full blood count").
 - **No Kiswahili strings in code (D44).** Kiswahili belongs to the voice agent.
 - **Each gate is checked with evidence** (command output or screenshot), as in `ship-ticket`.
-- **Commit at every gate**, so there's always a demo-able `main`.
+- **Commit and push to GitHub after every sprint gate and every finished epic**, so the remote always has a demo-able state.
