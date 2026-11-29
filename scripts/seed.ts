@@ -24,7 +24,7 @@ import type {
   TriageCategory,
   VisitType,
 } from "../lib/generated/prisma/enums";
-import { FORMULARY, shiftAt, suggestTriage, visitBill, visitStage, type Shift, type VisitOutcome } from "../lib/care";
+import { dutySlot, FORMULARY, shiftAt, suggestTriage, visitBill, visitStage, type Shift, type VisitOutcome } from "../lib/care";
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness
@@ -955,7 +955,7 @@ function buildNursingNotes(visits: { id: string; endedAt: Date | null; nurse?: s
       if (!triage || i % 3 === 2) return [];
       const createdAt = new Date(Math.min(NOW.getTime() - 2 * MIN, triage.at.getTime() + (5 + (i % 4) * 10) * MIN));
       return [{
-        id: newId("note"), visitId: v.id, nurseUserId: v.nurse!, shift: shiftAt(createdAt), note: NOTES[i % NOTES.length], createdAt,
+        id: newId("note"), visitId: v.id, authorUserId: v.nurse!, shift: shiftAt(createdAt), shiftDate: new Date(`${dutySlot(createdAt).date}T00:00:00Z`), note: NOTES[i % NOTES.length], createdAt,
         temperatureC: i % 2 ? +(36.6 + (i % 5) / 10).toFixed(1) : null, pulse: i % 2 ? 72 + (i % 9) : null, spo2: i % 2 ? 96 + (i % 3) : null,
       }];
     });

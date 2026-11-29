@@ -33,7 +33,21 @@ async function Rows() {
           ),
           triage: <TriageBadge category={v.triageCategory} />,
           complaint: v.complaint ?? <span className="text-muted">Not recorded</span>,
-          stage: journeyLabel(v.stage, v.outcome),
+          stage: (
+            <>
+              {journeyLabel(v.stage, v.outcome)}
+              {v.pharmacy && (
+                <span className="mt-1 block">
+                  <span className="inline-flex min-h-7 items-center rounded-full border border-sentback/40 bg-sentback-soft px-2.5 text-sm font-bold text-sentback">
+                    Pharmacy: out of stock
+                  </span>
+                  <span className="mt-1 block text-sm">
+                    {v.pharmacy.medicines.join(", ")}: {v.pharmacy.reason}
+                  </span>
+                </span>
+              )}
+            </>
+          ),
           since: <span className="tabular-nums">{formatTime(v.startedAt)}</span>,
         },
         action: { label: "Open", href: `/doctor/visits/${v.visitId}`, ariaLabel: `Open ${v.patient.name}` },

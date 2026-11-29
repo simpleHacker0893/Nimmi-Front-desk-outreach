@@ -134,8 +134,11 @@ async function gather(role: Role, question: string): Promise<Gathered> {
       const rows = (await getPharmacyQueue(tab)).filter((r) => !who || matches(r.patient.name, who));
       const text = rows
         .slice(0, MAX_LINES)
-        // Counts, not drug names: the output rail treats any drug or strength as clinical advice (D55).
-        .map((r) => `${r.patient.name} (${r.patient.patientCode}): ${r.prescriptions.reduce((n, p) => n + p.lines.length, 0)} items. ${r.status === "pending" ? "Waiting" : r.status === "seen" ? "Being prepared" : "Done"}.`)
+        // D77a: the pharmacy may see medicine names in chat; the output rail allows them for this role.
+        .map((r) => {
+          const lines = r.prescriptions.flatMap((p) => p.lines).map((l) => `${l.drug} ${l.strength}, ${l.dose} ${l.frequency} for ${l.duration}`);
+          return `${r.patient.name}: ${lines.join("; ")}. ${r.status === "pending" ? "Waiting" : r.status === "seen" ? "Being prepared" : "Done"}.`;
+        })
         .join("\n");
       return facts(text, tab === "queue" ? "No prescriptions are waiting for the pharmacy." : "Nothing has been dispensed today yet.");
     }

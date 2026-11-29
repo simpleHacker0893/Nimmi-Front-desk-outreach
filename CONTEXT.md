@@ -78,11 +78,15 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Shift**: one of the three working periods in EAT: **morning** 07:00–14:00, **afternoon** 14:00–21:00, **night** 21:00–07:00. A night shift belongs to the day it starts. _Avoid:_ duty, rota slot.
 
-**Duty roster**: who works which **shift** on which day: staff names and roles only, never patient data. Every staff member can read it; only the **nurse in charge** edits it, and each shift keeps at least one nurse and one doctor. New visits are assigned to the nurse and doctor on duty. _Avoid:_ rota, schedule, timetable.
+**Duty roster**: who works which **shift** on which day: staff names and roles only, never patient data. Every staff member can read it; only the **nurse in charge** edits it, and each shift keeps at least one nurse and one doctor. Other nurses and doctors send a **roster suggestion** instead. New visits are assigned to the nurse and doctor on duty. _Avoid:_ rota, schedule, timetable.
 
-**Shift note**: the assigned nurse's note on a patient's state during one shift (morning, afternoon or night, in EAT), with optional vitals. Append-only. Read by the patient's assigned or granted nurse and doctor; never by reception, accounts, the lab or the patient. A visit with no note since the current shift began shows **Note due**. _Avoid:_ nursing log, progress note, kardex.
+**Roster suggestion**: a nurse's or doctor's request to the **nurse in charge** to change one shift: a **swap** (with a named colleague), **cover** (someone is added) or **time off** (someone is removed), with a message. It changes nothing by itself. The nurse in charge accepts it, which applies the change under the same rules as an edit, or declines it with an optional reply; the person who suggested it sees its status (open, accepted or declined). _Avoid:_ request, ticket, swap request.
 
-**Dispense**: the pharmacist handing a prescription's medicines to the patient, which closes the pharmacy referral. The patient's My medicines then shows "Collected from pharmacy at …". A prescription the pharmacy cannot dispense (out of stock) goes back to the doctor with the reason and is not charged. _Avoid:_ issue, fill.
+**Shift note**: a note on a patient's state during one shift of the visit (morning, afternoon or night, in EAT), with optional vitals. Written by the assigned nurse, only for a shift she is rostered on ("Nurse's note"), or by the assigned doctor, for any shift of the visit, after it has ended too ("Doctor's note"). Append-only. Read by the patient's assigned or granted nurse and doctor; never by reception, accounts, the lab, the pharmacy or the patient. A visit with no nurse's note since the current shift began shows **Note due**. _Avoid:_ nursing log, progress note, kardex.
+
+**Correction note**: a **shift note** that corrects the author's own earlier note on the same visit. It points to that note and belongs to the same shift; the earlier note stays as written, because nothing is ever overwritten. _Avoid:_ edit, amendment (that word is the lab's, D70).
+
+**Dispense**: the pharmacist handing a prescription's medicines to the patient, which closes the pharmacy referral. The patient's My medicines then shows "Collected from pharmacy at …". A prescription the pharmacy cannot dispense (out of stock) goes back to the doctor with the reason and is not charged: the visit is **Back with doctor** on the doctor's "Waiting to see me" until the doctor prescribes an alternative or records that no medicine is needed. _Avoid:_ issue, fill.
 
 **Counselled**: the assigned nurse's mark that the patient was talked through a prescription and given the first dose.
 

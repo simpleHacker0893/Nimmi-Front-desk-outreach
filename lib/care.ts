@@ -194,16 +194,67 @@ export function rosterRemovalBlocked(roster: RosterEntry[], entry: RosterEntry):
   return !roster.some((e) => e.staffUserId !== entry.staffUserId && e.role === entry.role && e.date === entry.date && e.shift === entry.shift);
 }
 
+type Slot = { date: string; shift: Shift };
+const SHIFT_LENGTH_H: Record<Shift, number> = { morning: 7, afternoon: 7, night: 10 };
+const slotStart = (s: Slot) => new Date(`${s.date}T${String(SHIFT_HOURS.find(([x]) => x === s.shift)![1]).padStart(2, "0")}:00:00+03:00`);
+const slotEnd = (s: Slot) => new Date(slotStart(s).getTime() + SHIFT_LENGTH_H[s.shift] * 3_600_000);
+
+/** The shifts a visit has run through so far, newest first (at most `max`): the choices for a note. */
+export function visitSlots(startedAt: Date, now: Date, max = 9): Slot[] {
+  const slots: Slot[] = [];
+  for (let s = dutySlot(now); slots.length < max && slotEnd(s) > startedAt; s = dutySlot(new Date(slotStart(s).getTime() - 1))) slots.push(s);
+  return slots;
+}
+
+/**
+ * D78 + D79: a note is for a shift of this visit that has started. A nurse (the nurse in charge too) writes only
+ * for a shift she is rostered on; with no nurse rostered on it (no roster seeded), the assigned nurse may.
+ * A doctor may write for any shift of the visit, after his own has ended too.
+ */
+export function noteShiftCheck(i: { userId: string; role: Role; slot: Slot; roster: RosterEntry[]; visitStartedAt: Date; now: Date }): CareCheck {
+  if (slotStart(i.slot) > i.now) return { ok: false, error: "VALIDATION", message: "That shift hasn't started yet." };
+  if (slotEnd(i.slot) <= i.visitStartedAt) return { ok: false, error: "VALIDATION", message: "That shift ended before this visit began." };
+  if (i.role !== "nurse") return { ok: true };
+  const nurses = i.roster.filter((e) => e.role === "nurse" && e.date === i.slot.date && e.shift === i.slot.shift);
+  if (nurses.length && !nurses.some((e) => e.staffUserId === i.userId))
+    return { ok: false, error: "FORBIDDEN", message: "You weren't on the roster for that shift. Write your note for a shift you worked." };
+  return { ok: true };
+}
+
+export type RosterEdit =
+  | { op: "add"; date: string; shift: Shift; staffUserId: string }
+  | { op: "remove"; date: string; shift: Shift; staffUserId: string }
+  | { op: "swap"; date: string; shift: Shift; staffUserId: string; withUserId: string };
+
+export type SuggestionKind = "swap" | "cover" | "time_off";
+export const SUGGESTION_KINDS: readonly SuggestionKind[] = ["swap", "cover", "time_off"];
+
+/** D80: the roster edit an accepted suggestion makes. `about` defaults to the one who suggested it. */
+export function suggestionEdit(
+  s: Slot & { kind: SuggestionKind; suggestedBy: string; about: string | null },
+  onShift: string[],
+): RosterEdit | { error: string } {
+  const slot = { date: s.date, shift: s.shift };
+  const who = s.about ?? s.suggestedBy;
+  if (s.kind === "time_off") return { ...slot, op: "remove", staffUserId: who };
+  if (s.kind === "cover") return { ...slot, op: "add", staffUserId: who };
+  if (!s.about || s.about === s.suggestedBy) return { error: "A swap needs a second person." };
+  const out = [s.suggestedBy, s.about].find((id) => onShift.includes(id));
+  if (!out) return { error: "Neither person is on that shift any more." };
+  return { ...slot, op: "swap", staffUserId: out, withUserId: out === s.about ? s.suggestedBy : s.about };
+}
+
 export const NOTE_VITALS = ["temperatureC", "systolic", "diastolic", "pulse", "spo2"] as const;
-export type NursingNoteInput = { note: string; shift: Shift } & Record<(typeof NOTE_VITALS)[number], number | null>;
+export type NursingNoteInput = { note: string; shift: Shift; shiftDate: string } & Record<(typeof NOTE_VITALS)[number], number | null>;
 
 export function parseNursingNote(input: Record<string, unknown>, now = new Date()): Parsed<NursingNoteInput> {
   const note = text(input.note);
   if (!note || note.length > 1000) return bad("Write a note on the patient's state (up to 1000 characters).");
   const shift = SHIFTS.includes(text(input.shift) as Shift) ? (text(input.shift) as Shift) : shiftAt(now);
+  const shiftDate = /^\d{4}-\d{2}-\d{2}$/.test(text(input.shiftDate)) ? text(input.shiftDate) : dutySlot(now).date;
   const vitals = parseVitals(input, [...NOTE_VITALS]);
   if (!vitals.ok) return vitals;
-  return { ok: true, value: { ...(vitals.value as Pick<NursingNoteInput, (typeof NOTE_VITALS)[number]>), note, shift } };
+  return { ok: true, value: { ...(vitals.value as Pick<NursingNoteInput, (typeof NOTE_VITALS)[number]>), note, shift, shiftDate } };
 }
 
 export type ReportInput = { patientSummary: string; clinicalNote: string };
@@ -249,9 +300,9 @@ export function visitBill(input: { tests: { priceKes: number; currentStep: TestS
   return { lines, totalKes, alreadyPaidKes, dueKes: totalKes - alreadyPaidKes };
 }
 
-export type VisitStage = "registered" | "triaged" | "with_doctor" | "referred" | "awaiting_payment" | "ready_to_leave" | "checked_out";
+export type VisitStage = "registered" | "triaged" | "with_doctor" | "back_with_doctor" | "referred" | "awaiting_payment" | "ready_to_leave" | "checked_out";
 
-const STAGE_LABEL: Record<VisitStage, string> = {
+const STAGE_LABEL: Record<Exclude<VisitStage, "back_with_doctor">, string> = {
   registered: "Registered",
   triaged: "Triaged",
   with_doctor: "With doctor",
@@ -261,8 +312,9 @@ const STAGE_LABEL: Record<VisitStage, string> = {
   checked_out: "Checked out",
 };
 
-/** The visit journey in order, for the stepper. */
+/** The visit journey in order, for the stepper. "Back with doctor" sits on the doctor's step (D77). */
 export const JOURNEY = Object.keys(STAGE_LABEL) as VisitStage[];
+const BACK_WITH_DOCTOR = "Back with doctor";
 
 // Plain words; "Deceased" is stated respectfully, never "RIP" or a symbol (D64).
 export const OUTCOME_LABEL: Record<VisitOutcome, string> = {
@@ -273,7 +325,13 @@ export const OUTCOME_LABEL: Record<VisitOutcome, string> = {
 };
 
 export function journeyLabel(stage: VisitStage, outcome: VisitOutcome | null): string {
+  if (stage === "back_with_doctor") return BACK_WITH_DOCTOR;
   return stage === "checked_out" && outcome ? OUTCOME_LABEL[outcome] : STAGE_LABEL[stage];
+}
+
+/** D77: prescriptions the pharmacy could not dispense that the doctor has not yet followed up. */
+export function pharmacySentBack<T extends { notDispensedReason?: string | null; followUpAt?: Date | null }>(rx: T[]): T[] {
+  return rx.filter((p) => p.notDispensedReason && !p.followUpAt);
 }
 
 export function visitStage(v: {
@@ -283,10 +341,13 @@ export function visitStage(v: {
   referrals: ReferralStatus[];
   prescriptions: number;
   billStatus: BillStatus;
+  backFromPharmacy?: boolean;
 }): VisitStage {
   if (v.endedAt) return "checked_out";
   if (!v.triaged) return "registered";
   if (!v.doctorAssigned) return "triaged";
+  // The doctor must choose an alternative or record that none is needed before the visit moves on (D77).
+  if (v.backFromPharmacy) return "back_with_doctor";
   if (v.referrals.some((s) => s !== "done")) return "referred";
   if (v.referrals.length === 0 && v.prescriptions === 0) return "with_doctor";
   return v.billStatus === "open" ? "awaiting_payment" : "ready_to_leave";
@@ -319,8 +380,10 @@ type PrescriptionRow = {
   counselledAt: Date | null;
   dispensedAt?: Date | null;
   notDispensedReason?: string | null;
+  followUp?: RxFollowUp | null;
   lines: Omit<MedicationLineInput, "priceKes">[];
 };
+export type RxFollowUp = "alternative" | "no_medicine_needed";
 export type PrescriptionView =
   | { id: string; priceKes: number; lineCount: number; createdAt: string }
   | {
@@ -329,6 +392,7 @@ export type PrescriptionView =
       counselledAt: string | null;
       dispensedAt: string | null;
       notDispensedReason: string | null;
+      followUp: RxFollowUp | null;
       lines: Omit<MedicationLineInput, "priceKes">[];
     };
 
@@ -345,6 +409,7 @@ export function prescriptionFor(role: Role | null, rel: Relationship, p: Prescri
     counselledAt: p.counselledAt?.toISOString() ?? null,
     dispensedAt: p.dispensedAt?.toISOString() ?? null,
     notDispensedReason: p.notDispensedReason ?? null,
+    followUp: p.followUp ?? null,
     lines,
   };
 }

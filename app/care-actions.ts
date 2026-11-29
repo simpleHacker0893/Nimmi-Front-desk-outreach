@@ -70,6 +70,10 @@ export async function addNursingNote(form: Record<string, unknown>) {
   return run(async () => voiced(form, await data.addNursingNote({ ...fields(form), visitId }), () => ({ visitId })));
 }
 
+export async function noMedicineNeeded(input: { visitId: string }) {
+  return run(() => data.noMedicineNeeded({ visitId: s(input.visitId) }));
+}
+
 export async function counsel(input: { prescriptionId: string }) {
   return run(() => data.counsel({ prescriptionId: s(input.prescriptionId) }));
 }

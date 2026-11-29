@@ -12,6 +12,9 @@ import {
   leastBusy,
   dutyPool,
   dutySlot,
+  noteShiftCheck,
+  pharmacySentBack,
+  visitSlots,
   parseTriage,
   parseNursingNote,
   shiftStart,
@@ -24,6 +27,7 @@ import {
   type Department,
   type PrescriptionView,
   type ReferralStatus,
+  type Shift,
   type VisitOutcome,
 } from "./care";
 import type {
@@ -996,7 +1000,11 @@ const VISIT_SELECT = {
   assignments: { where: { endedAt: null }, select: { staffUserId: true, role: true } },
   referrals: { select: { status: true } },
   _count: { select: { prescriptions: true } },
+  prescriptions: { where: { notDispensedAt: { not: null }, followUpAt: null }, select: { notDispensedReason: true, followUpAt: true } },
 } satisfies Prisma.VisitSelect;
+
+/** D77: not dispensed by the pharmacy, and the doctor has not answered yet. */
+const SENT_BACK_RX = { notDispensedAt: { not: null }, followUpAt: null } satisfies Prisma.PrescriptionWhereInput;
 type VisitResult = Prisma.VisitGetPayload<{ select: typeof VISIT_SELECT }>;
 
 const TRIAGE_RANK = { emergency: 0, priority: 1, queue: 2 } as const;
@@ -1016,6 +1024,7 @@ function toVisitRow(v: VisitResult, viewer: Viewer, rel: Relationship, staff: Ma
       referrals: v.referrals.map((r) => r.status),
       prescriptions: v._count.prescriptions,
       billStatus: v.billStatus,
+      backFromPharmacy: pharmacySentBack(v.prescriptions).length > 0,
     }),
     triageCategory: v.triage?.category ?? null,
     doctorName: doctor ? (staff.get(doctor.staffUserId)?.name ?? "Doctor") : null,
@@ -1043,7 +1052,10 @@ export async function getVisits(scope: "open" | "today"): Promise<VisitRow[]> {
   return visits.map((v) => toVisitRow(v, viewer, NONE, staff, now)).sort(byPriority);
 }
 
-/** The doctor's "Waiting to see me": open visits a nurse assigned to them, most urgent first. */
+/**
+ * The doctor's "Waiting to see me": open visits assigned to them, most urgent first. A visit whose prescription
+ * the pharmacy could not dispense comes first in its triage group, with the medicine and the reason (D77).
+ */
 export async function getDoctorQueue(): Promise<QueueRow[]> {
   const viewer = await requireNeed("myPatients");
   if (viewer.role !== "doctor") return [];
@@ -1051,21 +1063,31 @@ export async function getDoctorQueue(): Promise<QueueRow[]> {
   const [visits, staff] = await Promise.all([
     db.visit.findMany({
       where: { endedAt: null, assignments: { some: { staffUserId: viewer.userId, role: "doctor", endedAt: null } } },
-      select: VISIT_SELECT,
+      select: {
+        ...VISIT_SELECT,
+        prescriptions: { where: SENT_BACK_RX, select: { notDispensedReason: true, followUpAt: true, lines: { select: { drug: true, strength: true } } } },
+      },
       orderBy: { startedAt: "asc" },
     }),
     staffDirectory(),
   ]);
-  return visits
-    .map((v) => ({ ...toVisitRow(v, viewer, ASSIGNED, staff, now), complaint: v.triage?.complaint ?? null }))
-    .sort(byPriority);
+  const rows = visits.map((v) => {
+    const back = pharmacySentBack(v.prescriptions);
+    const pharmacy = back.length
+      ? { reason: back.map((p) => p.notDispensedReason).join("; "), medicines: back.flatMap((p) => p.lines.map((l) => `${l.drug} ${l.strength}`)) }
+      : null;
+    return { ...toVisitRow(v, viewer, ASSIGNED, staff, now), complaint: v.triage?.complaint ?? null, pharmacy };
+  });
+  await recordAccessMany(viewer, rows.filter((r) => r.pharmacy).map((r) => ({ patientId: r.patient.id, action: "view_prescription", outcome: "allowed" })));
+  const sentBackFirst = (a: QueueRow, b: QueueRow) => Number(b.pharmacy !== null) - Number(a.pharmacy !== null);
+  return rows.sort((a, b) => TRIAGE_RANK[a.triageCategory ?? "queue"] - TRIAGE_RANK[b.triageCategory ?? "queue"] || sentBackFirst(a, b) || byPriority(a, b));
 }
 
 /** Loads a visit's patient and checks the need against it; an unknown visit is logged like an unknown patient. */
 async function visitFor(visitId: string, need: Need) {
   const visit = await db.visit.findUnique({
     where: { id: visitId },
-    select: { id: true, patientId: true, endedAt: true, billStatus: true, referrals: { select: { department: true, status: true } } },
+    select: { id: true, patientId: true, startedAt: true, endedAt: true, billStatus: true, referrals: { select: { department: true, status: true } } },
   });
   if (!visit) {
     const viewer = await getViewer();
@@ -1175,16 +1197,24 @@ export async function assignDoctor(input: { visitId: string; doctorUserId: strin
   return { ok: true, data: undefined };
 }
 
-/** Shift notes on a visit, newest first, for its assigned or granted nurse and doctor (D73). */
-export async function listNursingNotes(visitId: string): Promise<{ notes: ShiftNoteView[]; canWrite: boolean }> {
+/** Shift notes on a visit, newest first, for its assigned or granted nurse and doctor (D73, D78). */
+export async function listNursingNotes(
+  visitId: string,
+): Promise<{ notes: ShiftNoteView[]; canWrite: boolean; slots: { date: string; shift: Shift }[]; viewerId: string }> {
   const { viewer, rel, visit } = await visitFor(visitId, "notes");
   const [rows, staff] = await Promise.all([db.nursingNote.findMany({ where: { visitId }, orderBy: { createdAt: "desc" } }), staffDirectory()]);
   return {
+    viewerId: viewer.userId,
+    slots: visitSlots(visit.startedAt, new Date()),
     notes: rows.map((n) => ({
       id: n.id,
       shift: n.shift,
+      shiftDate: (n.shiftDate ?? n.createdAt).toISOString().slice(0, 10),
       note: n.note,
-      nurseName: staff.get(n.nurseUserId)?.name ?? "Nurse",
+      authorRole: n.authorRole === "doctor" ? "doctor" : "nurse",
+      authorUserId: n.authorUserId,
+      authorName: staff.get(n.authorUserId)?.name ?? (n.authorRole === "doctor" ? "Doctor" : "Nurse"),
+      correctsId: n.correctsId,
       temperatureC: num(n.temperatureC),
       systolic: n.systolic,
       diastolic: n.diastolic,
@@ -1196,13 +1226,39 @@ export async function listNursingNotes(visitId: string): Promise<{ notes: ShiftN
   };
 }
 
-/** Append-only: a correction is a new note, never an edit. */
+/**
+ * Append-only: a correction is a new note pointing to the author's own earlier one, never an edit. A nurse writes
+ * only for a shift she is rostered on; the assigned doctor for any shift of the visit (D78, D79).
+ */
 export async function addNursingNote(input: { visitId: string } & Record<string, unknown>): Promise<ActionResult<{ noteId: string }>> {
   const { viewer, visit } = await visitFor(input.visitId, "writeNote");
   if (visit.endedAt) return fail("INVALID_TRANSITION", "This visit has been checked out.");
-  const parsed = parseNursingNote(input);
+  const now = new Date();
+  let fields: Record<string, unknown> = input;
+  let correctsId: string | null = null;
+  if (typeof input.correctsId === "string" && input.correctsId) {
+    const earlier = await db.nursingNote.findUnique({ where: { id: input.correctsId } });
+    if (!earlier || earlier.visitId !== visit.id) return fail("NOT_FOUND", "That note is not on this visit.");
+    if (earlier.authorUserId !== viewer.userId) return fail("FORBIDDEN", "You can only correct your own notes.");
+    // A correction belongs to the shift of the note it corrects.
+    fields = { ...input, shift: earlier.shift, shiftDate: (earlier.shiftDate ?? earlier.createdAt).toISOString().slice(0, 10) };
+    correctsId = earlier.id;
+  }
+  const parsed = parseNursingNote(fields, now);
   if (!parsed.ok) return fail("VALIDATION", parsed.message);
-  const created = await db.nursingNote.create({ data: { visitId: visit.id, nurseUserId: viewer.userId, ...parsed.value }, select: { id: true } });
+  const { shiftDate, ...note } = parsed.value;
+  const date = new Date(`${shiftDate}T00:00:00Z`);
+  const rows = await db.dutyShift.findMany({ where: { date, shift: note.shift } });
+  const roster = rows.map((r) => ({ staffUserId: r.staffUserId, role: r.role, date: shiftDate, shift: r.shift }));
+  const check = noteShiftCheck({ userId: viewer.userId, role: viewer.role!, slot: { date: shiftDate, shift: note.shift }, roster, visitStartedAt: visit.startedAt, now });
+  if (!check.ok) {
+    await recordAccess(viewer, { patientId: visit.patientId, action: "write_nursing_note", outcome: "denied" });
+    return fail(check.error, check.message);
+  }
+  const created = await db.nursingNote.create({
+    data: { visitId: visit.id, authorUserId: viewer.userId, authorRole: viewer.role === "doctor" ? "doctor" : "nurse", shiftDate: date, correctsId, ...note },
+    select: { id: true },
+  });
   return { ok: true, data: { noteId: created.id } };
 }
 
@@ -1215,7 +1271,7 @@ export async function getMyOpenVisits(): Promise<MyOpenVisit[]> {
   const [visits, staff] = await Promise.all([
     db.visit.findMany({
       where: { endedAt: null, assignments: { some: { staffUserId: viewer.userId, role: "nurse", endedAt: null } } },
-      select: { ...VISIT_SELECT, nursingNotes: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 } },
+      select: { ...VISIT_SELECT, nursingNotes: { where: { authorRole: "nurse" }, select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 } },
       orderBy: { startedAt: "asc" },
     }),
     staffDirectory(),
@@ -1272,7 +1328,19 @@ export async function prescribe(input: { visitId: string; lines: unknown }): Pro
   if (!visit.referrals.some((r) => r.department === "pharmacy" && r.status !== "done")) {
     await db.referral.create({ data: { visitId: visit.id, department: "pharmacy", referredByUserId: viewer.userId } });
   }
+  await followUpSentBack(visit.id, viewer.userId, "alternative");
   return { ok: true, data: { prescriptionId: created.id, priceKes } };
+}
+
+const followUpSentBack = (visitId: string, userId: string, followUp: "alternative" | "no_medicine_needed") =>
+  db.prescription.updateMany({ where: { visitId, ...SENT_BACK_RX }, data: { followUp, followUpAt: new Date(), followUpByUserId: userId } });
+
+/** D77: the doctor's other answer to a prescription the pharmacy sent back. Logged as prescribe. */
+export async function noMedicineNeeded(input: { visitId: string }): Promise<ActionResult> {
+  const { viewer, visit } = await visitFor(input.visitId, "prescribe");
+  if (visit.endedAt) return fail("INVALID_TRANSITION", "This visit has been checked out.");
+  const { count } = await followUpSentBack(visit.id, viewer.userId, "no_medicine_needed");
+  return count ? { ok: true, data: undefined } : fail("INVALID_TRANSITION", "Nothing is waiting for you from the pharmacy on this visit.");
 }
 
 export async function counsel(input: { prescriptionId: string }): Promise<ActionResult> {
@@ -1437,7 +1505,7 @@ async function ownRecord(need: Need): Promise<{ viewer: Viewer; rel: Relationshi
   return { viewer, rel, patientId: viewer.patientId };
 }
 
-const RX_SELECT = { id: true, priceKes: true, createdAt: true, counselledAt: true, dispensedAt: true, notDispensedReason: true, lines: true } satisfies Prisma.PrescriptionSelect;
+const RX_SELECT = { id: true, priceKes: true, createdAt: true, counselledAt: true, dispensedAt: true, notDispensedReason: true, followUp: true, followUpAt: true, lines: true } satisfies Prisma.PrescriptionSelect;
 
 /** The patient's own record. Values and the doctor's summary stay behind the result code (D30, D59). */
 export async function getMyRecord(): Promise<MyRecord> {
@@ -1585,6 +1653,7 @@ export async function getVisitJourney(patientId: string): Promise<VisitJourney |
       assignments: { where: { endedAt: null }, select: { role: true } },
       referrals: { select: { department: true, status: true }, orderBy: { createdAt: "asc" } },
       _count: { select: { prescriptions: true } },
+      prescriptions: { where: SENT_BACK_RX, select: { id: true } },
       labTests: { select: { id: true, currentStep: true, testType: { select: { canonicalName: true, sensitive: true } } }, orderBy: { createdAt: "asc" } },
     },
   });
@@ -1596,6 +1665,7 @@ export async function getVisitJourney(patientId: string): Promise<VisitJourney |
     referrals: v.referrals.map((r) => r.status),
     prescriptions: v._count.prescriptions,
     billStatus: v.billStatus,
+    backFromPharmacy: v.prescriptions.length > 0,
   });
   return {
     visitId: v.id,

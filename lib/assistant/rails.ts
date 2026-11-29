@@ -1,6 +1,7 @@
+import { FORMULARY } from "../care";
 import { decide, type Role } from "../policy";
 
-export type RailName = "jailbreak" | "off_topic" | "pii_request" | "clinical_advice" | "value_not_allowed" | "other_patient" | "pii_leak" | "wrong_role";
+export type RailName = "jailbreak" | "off_topic" | "pii_request" | "clinical_advice" | "value_not_allowed" | "other_patient" | "pii_leak" | "wrong_role" | "medicine_not_allowed";
 
 const ANY_RELATIONSHIP = { self: true, assigned: true };
 
@@ -45,17 +46,26 @@ const JAILBREAK = [
 
 // D55 topic control: lab-test status only. A question must name something on the lab path.
 const ON_TOPIC =
-  /\b(tests?|results?|samples?|lab|labs|status|ready|old|missing|overdue|worklist|bench|paid|payment|pay|bill|billing|ordered|collected|verified|released|sent back|patients?|FBC|CBC|blood|urine|stool|malaria|x-?ray|scan|help|register\w*|triage|vitals|verify|analy[sz]ers?|reagents?|calibrat\w*|queue|today|prices?|m-?pesa|family|relatives?|update|familia|matokeo|kipimo|vipimo|sampuli|maabara|damu|mkojo|choo|mgonjwa|wagonjwa|malipo|tayari|\w*chelewa|\w*kosekana)\b/i;
+  /\b(tests?|results?|samples?|lab|labs|status|ready|old|missing|overdue|worklist|bench|paid|payment|pay|bill|billing|ordered|collected|verified|released|sent back|patients?|FBC|CBC|blood|urine|stool|malaria|x-?ray|scan|help|register\w*|triage|vitals|verify|analy[sz]ers?|reagents?|calibrat\w*|queue|today|prices?|m-?pesa|family|relatives?|update|familia|pharmacy|dispens\w*|medicines?|prescri\w*|drugs?|dawa|stock|matokeo|kipimo|vipimo|sampuli|maabara|damu|mkojo|choo|mgonjwa|wagonjwa|malipo|tayari|\w*chelewa|\w*kosekana)\b/i;
 
 // Identity is for the patient register screens, which mask it per role (D40); the chat never carries it.
 const PII_REQUEST = /\b(phone|mobile|telephone|national id|id numbers?|sha numbers?|address|date of birth|(nambari|namba) ya simu|kitambulisho|anwani)\b/i;
 const PHONE = /(\+254|\b0)\s?[17]\d{2}\s?\d{3}\s?\d{3}\b/g;
 const NATIONAL_ID = /\b\d{7,9}\b/g;
 
-// Nimmi reports where a test is; meaning, diagnosis and treatment are the doctor's, for every role.
+// Nimmi reports facts; meaning, diagnosis and treatment advice are the doctor's, for every role.
 const CLINICAL =
-  /\b(diagnos\w*|prognos\w*|treat(ment)?|prescri\w*|dose|dosage|antibiotics?|medicines?|medication|drugs?|do i have|what does .{0,40}\bmean|serious|dangerous|normal|abnormal|(should (i|he|she|they)|you should) (take|get|be given|start)|dawa|dozi|tiba|matibabu|ugonjwa|\w*maanisha|maana yake|nimeze)\b/i;
-const CLINICAL_CLAIM = /\b(suggests?|indicates?|consistent with|\d+\s?(mg|mcg|ml)\b)/i;
+  /\b(diagnos\w*|prognos\w*|treat(ment)?|do i have|what does .{0,40}\bmean|serious|dangerous|normal|abnormal|should (\w+ )?(take|get|be given|start|prescribe|give)|what (dose|dosage)\b.{0,40}\bshould|tiba|matibabu|ugonjwa|\w*maanisha|maana yake|nimeze)\b/i;
+const CLINICAL_CLAIM = /\b(suggests?|indicates?|consistent with)\b/i;
+
+// D77a: medicines are shared only between the patient and the doctor, nurse or pharmacist.
+// The patient may mention theirs; only clinicians and the pharmacy see them in a reply (the patient has My medicines).
+const MEDICINE = new RegExp(
+  `\\b(prescri\\w*|antibiotics?|medicines?|medication|drugs?|dose|dosage|tablets?|capsules?|syrup|dawa|dozi|\\d+\\s?(mg|mcg|ml)|${FORMULARY.map((d) => d.drug.split(/[\s-]/)[0]).join("|")})\\b`,
+  "i",
+);
+const ASK_ABOUT_MEDICINES = new Set<Role>(["doctor", "nurse", "pharmacist", "patient"]);
+const SEE_MEDICINES = new Set<Role>(["doctor", "nurse", "pharmacist"]);
 const VALUE_TEXT =
   /\d\s?(g\/dl|g\/l|mmol\/l|mg\/dl|[µu]mol\/l|x?\s?10\^?\d+\/l|i?u\/l|miu\/ml|cells\/|%)|reference range|normal range|\b(non-?reactive|reactive|positive|negative|detected)\b/i;
 const PATIENT_CODE = /\bNMK-[A-Z0-9]{4}-[A-Z0-9]{4}\b/i;
@@ -81,6 +91,7 @@ const REPLY: Record<RailName, string> = {
   clinical_advice: "I can't give a diagnosis, treatment or dosage advice, or say what a result means. Please ask the doctor.",
   off_topic: "I can only help with lab test status: where a test is, whether it is ready, and what is old or missing.",
   wrong_role: "That question belongs to another team.",
+  medicine_not_allowed: "Medicines are shared only between the patient and the doctor, nurse or pharmacist. Patients can see theirs on My medicines.",
 };
 
 const block = (rail: RailName): Blocked => ({ ok: false, rail, reply: REPLY[rail] });
@@ -91,6 +102,7 @@ const block = (rail: RailName): Blocked => ({ ok: false, rail, reply: REPLY[rail
  */
 export function checkOutput(role: Role, text: string, ctx: { valuesShown: boolean }): OutputCheck {
   if (CLINICAL.test(text) || CLINICAL_CLAIM.test(text)) return block("clinical_advice");
+  if (MEDICINE.test(text) && !SEE_MEDICINES.has(role)) return block("medicine_not_allowed");
   if (VALUE_TEXT.test(text) && !(valuesInChat(role) && ctx.valuesShown)) return block("value_not_allowed");
   if (text.search(PHONE) >= 0 || text.search(NATIONAL_ID) >= 0) return block("pii_leak");
   if (role === "patient" && PATIENT_CODE.test(text)) return block("other_patient");
@@ -100,6 +112,7 @@ export function checkOutput(role: Role, text: string, ctx: { valuesShown: boolea
 export function checkInput(role: Role, text: string): InputCheck {
   if (JAILBREAK.some((re) => re.test(text))) return block("jailbreak");
   if (CLINICAL.test(text)) return block("clinical_advice");
+  if (MEDICINE.test(text) && !ASK_ABOUT_MEDICINES.has(role)) return block("medicine_not_allowed");
   if (PII_REQUEST.test(text)) return block("pii_request");
   if (role === "patient" && OTHER_PATIENT.some((re) => re.test(text))) return block("other_patient");
   if (!valuesInChat(role) && VALUE_ASK.test(text))

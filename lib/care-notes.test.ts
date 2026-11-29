@@ -32,8 +32,15 @@ describe("parseNursingNote", () => {
     const r = parseNursingNote({ note: " Settled, eating well. ", shift: "night", temperatureC: "37.2", systolic: "120", diastolic: "80", pulse: "", spo2: "98" }, at);
     expect(r).toEqual({
       ok: true,
-      value: { note: "Settled, eating well.", shift: "night", temperatureC: 37.2, systolic: 120, diastolic: 80, pulse: null, spo2: 98 },
+      value: { note: "Settled, eating well.", shift: "night", shiftDate: "2026-11-29", temperatureC: 37.2, systolic: 120, diastolic: 80, pulse: null, spo2: 98 },
     });
+  });
+
+  it("takes the shift's day when one is chosen (D79), or today's duty day", () => {
+    const r = parseNursingNote({ note: "Slept well.", shift: "night", shiftDate: "2026-11-28" }, at);
+    expect(r.ok && r.value.shiftDate).toBe("2026-11-28");
+    const bad = parseNursingNote({ note: "Slept well.", shift: "night", shiftDate: "yesterday" }, at);
+    expect(bad.ok && bad.value.shiftDate).toBe("2026-11-29");
   });
 
   it("defaults the shift from the time in EAT", () => {

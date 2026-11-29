@@ -11,7 +11,7 @@ import type { VisitDetail } from "@/lib/contract";
 import { getVisit, getVisitJourney, listNursingNotes, listTestTypes } from "@/lib/test-data";
 import { CheckoutDialog } from "./checkout-dialog";
 import { TriageBadge } from "./visits-page";
-import { CounselButton, PrescribeForm, ReferForm, ReferralButtons, ReportForm, ShiftNoteForm } from "./visit-forms";
+import { CounselButton, NoMedicineNeededButton, PrescribeForm, ReferForm, ReferralButtons, ReportForm, ShiftNoteForm } from "./visit-forms";
 
 const CARD = "rounded-lg border border-line bg-raised p-5";
 const REPORTABLE = new Set(["verified", "released_to_doctor", "released_to_patient"]);
@@ -48,16 +48,24 @@ function Triage({ t }: { t: NonNullable<VisitDetail["triage"]> }) {
   );
 }
 
-/** D73: the nurses' notes on this visit, newest first. Only the assigned nurse adds one; the doctor reads. */
+const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const slotLabel = (date: string, shift: keyof typeof SHIFT_LABEL) => `${dayFmt.format(new Date(`${date}T00:00:00Z`))}, ${SHIFT_LABEL[shift]}`;
+
+/**
+ * D73, D78, D79: the nurses' and doctors' notes on this visit, newest first. The assigned nurse writes for her own
+ * shifts, the assigned doctor for any shift of the visit. A correction is a new note; nothing is overwritten.
+ */
 async function ShiftNotes({ visitId }: { visitId: string }) {
-  const { notes, canWrite } = await orForbidden(listNursingNotes(visitId));
+  const { notes, canWrite, slots, viewerId } = await orForbidden(listNursingNotes(visitId));
+  const options = slots.map((s) => ({ value: `${s.date}|${s.shift}`, label: slotLabel(s.date, s.shift) }));
+  const byId = new Map(notes.map((n) => [n.id, n]));
   return (
     <Section title="Shift notes">
       {canWrite && (
         <details className="mb-4" open={notes.length === 0}>
           <summary className="flex min-h-11 cursor-pointer items-center font-bold">Add note</summary>
           <div className="mt-3">
-            <ShiftNoteForm visitId={visitId} />
+            <ShiftNoteForm visitId={visitId} slots={options} />
           </div>
         </details>
       )}
@@ -70,13 +78,28 @@ async function ShiftNotes({ visitId }: { visitId: string }) {
             n.pulse != null && `pulse ${n.pulse}`,
             n.spo2 != null && `SpO₂ ${n.spo2}%`,
           ].filter(Boolean);
+          const corrected = n.correctsId ? byId.get(n.correctsId) : undefined;
           return (
-            <li key={n.id} className="border-l-4 border-line-strong pl-3">
+            <li key={n.id} className={`border-l-4 pl-3 ${n.authorRole === "doctor" ? "border-accent" : "border-line-strong"}`}>
               <p className="text-sm text-muted">
-                <b className="text-ink">{SHIFT_LABEL[n.shift]}</b> · <span className="tabular-nums">{formatDateTime(n.createdAt)}</span> · {n.nurseName}
+                <b className="text-ink">{n.authorRole === "doctor" ? "Doctor's note" : "Nurse's note"}</b> · {slotLabel(n.shiftDate, n.shift)} · written{" "}
+                <span className="tabular-nums">{formatDateTime(n.createdAt)}</span> · {n.authorName}
               </p>
+              {n.correctsId && (
+                <p className="mt-1 text-sm font-bold">
+                  Correction to the note written {corrected ? <span className="tabular-nums">{formatDateTime(corrected.createdAt)}</span> : "earlier"}
+                </p>
+              )}
               <p className="mt-1 whitespace-pre-line">{n.note}</p>
               {vitals.length > 0 && <p className="mt-1 text-sm tabular-nums">{vitals.join(" · ")}</p>}
+              {canWrite && n.authorUserId === viewerId && (
+                <details className="mt-2">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-sm font-bold">Add a correction</summary>
+                  <div className="mt-2">
+                    <ShiftNoteForm visitId={visitId} slots={options} correctsId={n.id} />
+                  </div>
+                </details>
+              )}
             </li>
           );
         })}
@@ -179,7 +202,17 @@ async function VisitContent({ visitId, role }: { visitId: Promise<string>; role:
                   <p className="text-sm text-muted">Not yet counselled</p>
                 )}
                 {p.dispensedAt && <p className="text-sm text-muted tabular-nums">Dispensed by the pharmacy at {formatTime(p.dispensedAt)}</p>}
-                {p.notDispensedReason && <p className="text-sm font-bold text-sentback">Pharmacy could not dispense: {p.notDispensedReason}. Prescribe an alternative if needed.</p>}
+                {p.notDispensedReason && (
+                  <p className="text-sm font-bold text-sentback">
+                    Pharmacy could not dispense: {p.notDispensedReason}.{" "}
+                    {p.followUp === "alternative"
+                      ? "An alternative was prescribed."
+                      : p.followUp === "no_medicine_needed"
+                        ? "The doctor recorded that no medicine is needed."
+                        : "Back with the doctor: prescribe an alternative below, or record that none is needed."}
+                  </p>
+                )}
+                {p.notDispensedReason && !p.followUp && v.can.prescribe && !v.endedAt && <NoMedicineNeededButton visitId={v.visitId} />}
               </li>
             ) : null,
           )}

@@ -51,6 +51,7 @@ const ACTION_FOR: Record<Need, AccessAction> = {
   dispense: "dispense",
   roster: "view_worklist",
   rosterEdit: "edit_roster",
+  rosterSuggest: "edit_roster",
 };
 
 type LogEntry = {
