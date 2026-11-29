@@ -8,13 +8,19 @@ import { RememberPatient } from "@/components/shell";
 import { StatusBadge } from "@/components/status-badge";
 import { StepTracker } from "@/components/step-tracker";
 import { SEND_BACK_LABEL } from "@/components/workflow";
-import { getPatientTests } from "@/lib/test-data";
+import { ButtonLink } from "@/components/button";
+import { getPatientTests, getVisitJourney, listTestTypes } from "@/lib/test-data";
+import { OrderTest } from "./order-test";
 import { Release } from "../../release";
 import { Abnormal, range } from "../../result-value";
 
 async function DoctorPatientContent({ params }: { params: Promise<{ patientId: string }> }) {
   const { patientId } = await params;
-  const { patient, tests } = await orForbidden(getPatientTests(patientId));
+  const [{ patient, tests }, journey, testTypes] = await Promise.all([
+    orForbidden(getPatientTests(patientId)),
+    orForbidden(getVisitJourney(patientId)),
+    orForbidden(listTestTypes()),
+  ]);
   const now = Date.now();
   return (
     <>
@@ -25,6 +31,12 @@ async function DoctorPatientContent({ params }: { params: Promise<{ patientId: s
         patient={{ ...patient, age: patient.age ?? undefined, sex: patient.sex ?? undefined, phoneLast4: patient.phoneLast4 ?? undefined }}
         fields={["age", "phone", "nationalId", "sha", "code"]}
       />
+      <div className="mt-4 flex flex-wrap gap-3">
+        <OrderTest patientId={patient.id} patient={patient.name} testTypes={testTypes} />
+        {journey && journey.stage !== "checked_out" && (
+          <ButtonLink variant="secondary" href={`/doctor/visits/${journey.visitId}`}>Open the visit</ButtonLink>
+        )}
+      </div>
       {tests.length === 0 && <p className="mt-8 text-muted">No lab tests for this patient in the last 30 days.</p>}
       <ul className="mt-6 space-y-4">
         {tests.map((t) => (

@@ -27,7 +27,8 @@ const db = vi.hoisted(() => {
   const client: Record<string, unknown> = {};
   for (const m of models) client[m] = Object.fromEntries(methods.map((f) => [f, null]));
   client.$transaction = null;
-  return client as Record<string, Record<string, ReturnType<typeof import("vitest").vi.fn>>> & { $transaction: ReturnType<typeof import("vitest").vi.fn> };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a spy per model method, set per test
+  return client as Record<string, any>;
 });
 vi.mock("./db", () => ({ db }));
 
@@ -36,8 +37,10 @@ import {
   clearBill,
   getMyAccess,
   getMyRecord,
+  getVisitJourney,
   getVisitsToClear,
   grantAccess,
+  orderTest,
   prescribe,
   registerPatient,
   revokeAccess,
@@ -58,7 +61,7 @@ const BARAKA = {
 const signIn = (id: string, role: string) => {
   clerk.user = { id, fullName: `User ${id}`, publicMetadata: { role } };
 };
-const logs = () => db.accessLog.create.mock.calls.map(([a]) => a.data);
+const logs = () => db.accessLog.create.mock.calls.map(([a]: [{ data: Row }]) => a.data);
 
 beforeEach(() => {
   for (const [name, model] of Object.entries(db)) {
@@ -270,5 +273,63 @@ describe("access grants", () => {
     db.accessGrant.findUnique = vi.fn(async () => ({ id: "g1", patientId: BARAKA.id }));
     await expect(revokeAccess({ grantId: "g1" })).rejects.toBeInstanceOf(AccessDenied);
     expect(db.accessGrant.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("orderTest: one click orders the test and refers the visit to the lab", () => {
+  beforeEach(() => {
+    signIn("user_drkamau", "doctor");
+    db.staffAssignment.findFirst = vi.fn(async () => ({ id: "a1" }));
+    db.testType.findUnique = vi.fn(async () => ({ id: "tt_fbc" }));
+    db.labTest.create = vi.fn(async () => ({ id: "lab_new" }));
+  });
+
+  it("opens a pending lab referral, with the doctor's note", async () => {
+    db.visit.findFirst = vi.fn(async () => ({ id: "visit_1", referrals: [] }));
+    expect(await orderTest({ patientId: BARAKA.id, testTypeId: "tt_fbc", note: "Query anaemia" })).toEqual({ ok: true, data: { labTestId: "lab_new" } });
+    expect(db.referral.create.mock.calls[0][0].data).toMatchObject({ visitId: "visit_1", department: "lab", note: "Query anaemia", referredByUserId: "user_drkamau" });
+  });
+
+  it("reuses an open lab referral instead of adding a second", async () => {
+    db.visit.findFirst = vi.fn(async () => ({ id: "visit_1", referrals: [{ id: "ref_1" }] }));
+    await orderTest({ patientId: BARAKA.id, testTypeId: "tt_fbc" });
+    expect(db.referral.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("getVisitJourney: where the patient is, before a nurse acts", () => {
+  const visit = {
+    id: "visit_1",
+    endedAt: null,
+    outcome: null,
+    billStatus: "open",
+    triage: { category: "queue" },
+    assignments: [{ role: "doctor" }],
+    referrals: [{ department: "counselling", status: "pending" }],
+    _count: { prescriptions: 0 },
+    labTests: [{ id: "lab_hiv", currentStep: "in_analysis", testType: { canonicalName: "HIV test", sensitive: true } }],
+  };
+
+  it("an unassigned nurse sees the stage and each test's step, but no departments and no sensitive test names", async () => {
+    signIn("user_nurse2", "nurse");
+    db.visit.findFirst = vi.fn(async () => visit);
+    expect(await getVisitJourney(BARAKA.id)).toEqual({
+      visitId: "visit_1",
+      stage: "referred",
+      label: "Referred",
+      outcome: null,
+      referrals: null,
+      tests: [{ id: "lab_hiv", testName: "Confidential test", step: "in_analysis" }],
+    });
+  });
+
+  it("the assigned nurse also sees where the patient was referred", async () => {
+    signIn("user_nurse1", "nurse");
+    db.staffAssignment.findFirst = vi.fn(async () => ({ id: "a1" }));
+    db.visit.findFirst = vi.fn(async () => visit);
+    expect(await getVisitJourney(BARAKA.id)).toMatchObject({
+      referrals: [{ department: "counselling", status: "pending" }],
+      tests: [{ testName: "HIV test" }],
+    });
   });
 });

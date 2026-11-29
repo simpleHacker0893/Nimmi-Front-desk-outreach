@@ -68,6 +68,14 @@ export async function recordAccess(viewer: Viewer, entry: LogEntry): Promise<voi
   });
 }
 
+// One row per value shown on a list, in one write.
+export async function recordAccessMany(viewer: Viewer, entries: LogEntry[]): Promise<void> {
+  if (entries.length === 0) return;
+  await db.accessLog.createMany({
+    data: entries.map((e) => ({ actorUserId: viewer.userId, actorRole: viewer.role, patientId: e.patientId ?? null, labTestId: e.labTestId ?? null, action: e.action, outcome: e.outcome })),
+  });
+}
+
 // Role comes only from Clerk publicMetadata.role, which the app never writes (D31).
 export const readViewer = cache(async (): Promise<Viewer | null> => {
   const user = await currentUser();

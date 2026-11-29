@@ -1,12 +1,14 @@
 // NVIDIA API catalog clients (D47, D55). Research: docs/research/llm-guardrails.md.
 
-export type ModelConfig = { apiKey: string | null; chatModel: string; safetyModel: string };
+export type ModelConfig = { apiKey: string | null; chatModel: string; safetyModel: string; swahiliModel: string };
 
 export function modelConfig(env: Record<string, string | undefined> = process.env): ModelConfig {
   return {
     apiKey: env.NVIDIA_API_KEY || null,
     chatModel: env.NIMMI_CHAT_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b",
     safetyModel: env.NIMMI_SAFETY_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
+    // Clearly the best Kiswahili of the hosted Nemotron models (probed 29 Nov 2026); slower, so Kiswahili replies only.
+    swahiliModel: env.NIMMI_SWAHILI_MODEL || "nvidia/nemotron-3-ultra-550b-a55b",
   };
 }
 

@@ -89,8 +89,7 @@ describe("care flow access matrix", () => {
   });
 });
 
-// Restored as each care-flow page lands (nav-routes.test.ts forbids a link without a page).
-describe.todo("care flow nav", () => {
+describe("care flow nav", () => {
   const hrefs = (role: Role) => NAV[role].map((n) => n.href);
   it("patients get My medicines and My record", () => {
     expect(hrefs("patient")).toEqual(expect.arrayContaining(["/patient/medicines", "/patient/record"]));

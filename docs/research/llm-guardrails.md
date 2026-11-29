@@ -61,6 +61,18 @@ Checked with the Hub API (`expand[]=inferenceProviderMapping`) on 2026-11-29.
 3. **Deterministic rails come first and always run.** Model rails are probabilistic and need a key and a network. The rails that protect patient data (value release, other patients' data, clinical advice, PII) are deterministic TypeScript, tested per role. The real boundary is still `lib/access.ts`: the model only ever sees what `lib/test-data.ts` already returned for this user.
 4. **Fail safe: no unchecked generation.** If no key is set, or a NemoGuard call fails, Nemotron is not called. The answer is built straight from the tool data (status-answer mode), so there is no generated text to check. Content safety on Nemotron's reply fails closed: if that check errors, the reply is dropped for the plain status. The deterministic rails run in every mode.
 
+## Role agents and the rail order (D67–D69)
+
+Ask Nimmi gives each role its own assistant. The patterns come from the GitHub "guardrails" topic: NeMo Guardrails topical, input and output rails, Guardrails AI validators, and LLM Guard scanners. We re-implement them in TypeScript because those libraries are Python. A question passes these checks in order:
+
+1. **Input rails** (`rails.ts`): jailbreak, clinical advice, identity details, another patient's data, result values the role may not see, off-topic.
+2. **Role scope rail** (`roles.ts`): a how-to about another team's work is redirected to that team before any read. Reception asking "How do I verify a result?" is told it is a question for the lab team.
+3. **Model input rails**: NemoGuard jailbreak detection and Nemotron content safety.
+4. **Help guide**: a how-to that matches the role's guide (`faq.ts`) gets the fixed answer, with no data read and no model call.
+5. **Role tools** (`agent.ts`): only that role's reads in `lib/test-data.ts`, chosen by keyword. The model never picks a tool or an id, and `lib/access.ts` still checks and logs every read.
+6. **Output rails**: values, PII, clinical claims and other patients' codes. A phrased or translated reply may not add or change a number. Content safety checks the reply.
+7. **Language**: a Kiswahili question, or the SW switch, gets a Kiswahili reply from Nemotron Ultra. That reply passes the same output rails, and if it fails them the English answer is shown.
+
 ## Voice
 
 Ask Nimmi takes spoken questions in English or Kiswahili (D45–D46). Code: `lib/assistant/voice.ts`, actions `askNimmiVoice` and `speakAnswer` in `app/actions.ts`, panel in `components/ask-nimmi.tsx`.

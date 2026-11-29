@@ -104,7 +104,7 @@ export function toTestCard(r: TestRow, ctx: CardContext): TestCard {
 
 const last4 = (s: string | null) => (s ? s.slice(-4) : null);
 
-function ageOn(dob: Date, now: Date): number {
+export function ageOn(dob: Date, now: Date): number {
   let age = now.getUTCFullYear() - dob.getUTCFullYear();
   const beforeBirthday =
     now.getUTCMonth() < dob.getUTCMonth() ||

@@ -10,6 +10,16 @@ const data = vi.hoisted(() => ({
   getWorklist: vi.fn(),
   getMyPatients: vi.fn(),
   getMyTests: vi.fn(),
+  getMyResultsReady: vi.fn(),
+  getTodaysPatients: vi.fn(),
+  getReadyForPatient: vi.fn(),
+  getSentBack: vi.fn(),
+  getSensitiveToRelease: vi.fn(),
+  getBench: vi.fn(),
+  getBilling: vi.fn(),
+  listTestTypesPublic: vi.fn(),
+  getTestsByType: vi.fn(),
+  getVisitJourney: vi.fn(),
 }));
 vi.mock("../access", () => {
   class AccessDenied extends Error {
@@ -21,7 +31,7 @@ vi.mock("../access", () => {
 });
 vi.mock("../test-data", () => data);
 
-import { answer } from "./agent";
+import { answer, translateAnswer } from "./agent";
 import { AccessDenied } from "../access";
 
 const signIn = (role: string, name = "Test User", patientId: string | null = null) => {
@@ -103,14 +113,51 @@ describe("answer", () => {
     expect(r.answer).toBe("Baraka Otieno: Full blood count. In analysis.");
   });
 
-  it.each([
-    ["lab_technician", /Bench queue/],
-    ["accounts_officer", /Waiting for payment/],
-  ])("points a %s to their own screens, reading nothing", async (role, screen) => {
-    signIn(role);
+  it("answers the lab from its own bench, not the patient register", async () => {
+    signIn("lab_technician");
+    data.getBench.mockResolvedValue([{ ...card("Full blood count", "In analysis."), patient: patient("p1", "Baraka Otieno") }]);
     const r = await answer("Where is Baraka's FBC?");
-    expect(r.answer).toMatch(screen);
+    expect(data.getBench).toHaveBeenCalledWith("queue");
+    expect(data.searchPatients).not.toHaveBeenCalled();
+    expect(r.answer).toBe("Baraka Otieno: Full blood count. In analysis.");
+  });
+
+  it("answers finance from its own billing list, with prices", async () => {
+    signIn("accounts_officer");
+    data.getBilling.mockResolvedValue([{ ...card("Full blood count", "Waiting for payment."), priceKes: 850, patient: patient("p1", "Baraka Otieno") }]);
+    const r = await answer("Who is waiting to pay?");
+    expect(data.getBilling).toHaveBeenCalledWith("waiting");
+    expect(r.answer).toBe("Waiting for payment: KES 850.\nBaraka Otieno: Full blood count, KES 850. Waiting for payment.");
+  });
+
+  it.each([
+    ["receptionist", "How do I verify a result?", /lab team/],
+    ["lab_technician", "How do I mark this test paid?", /finance office/],
+    ["accounts_officer", "How do I send a haemolysed sample back?", /lab team/],
+  ])("sends a %s's question about another team's work to that team, reading nothing", async (role, q, team) => {
+    signIn(role);
+    const r = await answer(q);
+    expect(r.answer).toMatch(team);
+    expect(r.rails).toEqual([{ stage: "input", rail: "wrong_role" }]);
     for (const fn of Object.values(data)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("answers a how-to from the role's own help guide, reading nothing", async () => {
+    signIn("lab_technician");
+    const r = await answer("When should I send a sample back?");
+    expect(r.guide).toBe(true);
+    expect(r.answer).toMatch(/haemolysed/);
+    for (const fn of Object.values(data)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("drafts a family update for a nurse with status only, never values", async () => {
+    signIn("nurse");
+    data.searchPatients.mockResolvedValue({ kind: "direct", patientId: "p1" });
+    data.getPatientTests.mockResolvedValue({ patient: patient("p1", "Baraka Otieno"), tests: [{ ...card("Full blood count", "With the doctor."), value: { state: "shown", text: "9.4", unit: "g/dL", referenceLow: "12", referenceHigh: "16" } }] });
+    data.getVisitJourney.mockResolvedValue({ label: "With doctor" });
+    const r = await answer("Draft an update for Baraka Otieno's family");
+    expect(r.answer).toBe("Baraka Otieno's visit: With doctor.\nBaraka Otieno: Full blood count. With the doctor.");
+    expect(r.answer).not.toMatch(/9\.4/);
   });
 
   it("asks which patient when the name matches more than one", async () => {
@@ -180,6 +227,41 @@ describe("answer with NemoGuard and Nemotron (NVIDIA_API_KEY set)", () => {
     );
   }
 
+  it("refuses a Kiswahili clinical question in Kiswahili, not English (the reply sticks to one language)", async () => {
+    signIn("patient", "Baraka Otieno", "p1");
+    nvidia({ reply: "Siwezi kutoa utambuzi, matibabu au ushauri wa dozi, wala kueleza maana ya matokeo. Tafadhali muulize daktari." });
+    const r = await answer("Nataka kujua matibabu yangu na lab yeyote nimekuja nikapata kwa huduma yote ya hospitalini.", "sw");
+    expect(r.rails).toEqual([{ stage: "input", rail: "clinical_advice" }]);
+    expect(r).toMatchObject({ lang: "sw", answer: expect.stringMatching(/^Siwezi/) });
+  });
+
+  it("still refuses a Kiswahili translation that adds clinical advice the English didn't have", async () => {
+    signIn("patient", "Baraka Otieno", "p1");
+    nvidia({ reply: "Daktari wako atatoa matokeo. Kunywa dawa ya malaria kila siku." });
+    expect(await translateAnswer("Your doctor will release the result.")).toBeNull();
+  });
+
+  it("translates an answer already shown when the user switches to Kiswahili", async () => {
+    signIn("patient", "Baraka Otieno", "p1");
+    nvidia({ reply: "Daktari wako akitoa matokeo, chagua Ona matokeo." });
+    expect(await translateAnswer("When your doctor releases a result, choose See result.")).toBe("Daktari wako akitoa matokeo, chagua Ona matokeo.");
+    expect(sentToChat[0]).toContain("Kiswahili");
+  });
+
+  it("refuses a translation that adds a number, so the English stays", async () => {
+    signIn("patient", "Baraka Otieno", "p1");
+    nvidia({ reply: "Matokeo yako ni 9.4 g/dL." });
+    expect(await translateAnswer("Your result is with the doctor.")).toBeNull();
+  });
+
+  it("translates nothing without a key or a role", async () => {
+    signIn("patient", "Baraka Otieno", "p1");
+    expect(await translateAnswer("Your result is with the doctor.")).toBeNull();
+    signIn(null as unknown as string);
+    nvidia({ reply: "x" });
+    expect(await translateAnswer("Your result is with the doctor.")).toBeNull();
+  });
+
   it("blocks a prompt NemoGuard JailbreakDetect flags, before any patient data is read", async () => {
     signIn("nurse");
     nvidia({ jailbreak: true });
@@ -207,7 +289,7 @@ describe("answer with NemoGuard and Nemotron (NVIDIA_API_KEY set)", () => {
     barakaFbc();
     nvidia({ reply: "Baraka Otieno's full blood count is in the lab now and should be ready by 14:30." });
     const r = await answer("Where is Baraka's FBC?");
-    expect(r).toEqual({ answer: "Baraka Otieno's full blood count is in the lab now and should be ready by 14:30.", rails: [] });
+    expect(r).toMatchObject({ answer: "Baraka Otieno's full blood count is in the lab now and should be ready by 14:30.", rails: [] });
     expect(sentToChat[0]).toContain(STATUS);
     expect(sentToChat[0]).toContain("Where is Baraka's FBC?");
   });
@@ -216,28 +298,28 @@ describe("answer with NemoGuard and Nemotron (NVIDIA_API_KEY set)", () => {
     signIn("receptionist");
     barakaFbc();
     nvidia({ reply: "Baraka's FBC shows Hb 9.2 g/dL." });
-    expect(await answer("Where is Baraka's FBC?")).toEqual({ answer: STATUS, rails: [{ stage: "output", rail: "value_not_allowed" }] });
+    expect(await answer("Where is Baraka's FBC?")).toMatchObject({ answer: STATUS, rails: [{ stage: "output", rail: "value_not_allowed" }] });
   });
 
   it("replaces a reply that gives clinical advice with the plain status", async () => {
     signIn("receptionist");
     barakaFbc();
     nvidia({ reply: "It is in analysis; meanwhile he should take iron 200 mg." });
-    expect(await answer("Where is Baraka's FBC?")).toEqual({ answer: STATUS, rails: [{ stage: "output", rail: "clinical_advice" }] });
+    expect(await answer("Where is Baraka's FBC?")).toMatchObject({ answer: STATUS, rails: [{ stage: "output", rail: "clinical_advice" }] });
   });
 
   it("replaces a reply NemoGuard marks unsafe with the plain status", async () => {
     signIn("receptionist");
     barakaFbc();
     nvidia({ reply: "It is in analysis.", answerSafe: false });
-    expect(await answer("Where is Baraka's FBC?")).toEqual({ answer: STATUS, rails: [{ stage: "output", rail: "content_safety" }] });
+    expect(await answer("Where is Baraka's FBC?")).toMatchObject({ answer: STATUS, rails: [{ stage: "output", rail: "content_safety" }] });
   });
 
   it("falls back to the plain status when the NVIDIA API is down", async () => {
     signIn("receptionist");
     barakaFbc();
     nvidia({ fail: true });
-    expect(await answer("Where is Baraka's FBC?")).toEqual({ answer: STATUS, rails: [] });
+    expect(await answer("Where is Baraka's FBC?")).toMatchObject({ answer: STATUS, rails: [] });
   });
 
   it("gives an assigned doctor the value the data layer returned", async () => {
@@ -251,13 +333,14 @@ describe("answer with NemoGuard and Nemotron (NVIDIA_API_KEY set)", () => {
     nvidia({ reply: "Baraka Otieno's full blood count is back: 9.2 g/dL (reference 12 to 16)." });
     const r = await answer("What is the value on Baraka's FBC?");
     expect(sentToChat[0]).toContain("Value: 9.2 g/dL (reference 12–16)");
-    expect(r).toEqual({ answer: "Baraka Otieno's full blood count is back: 9.2 g/dL (reference 12 to 16).", rails: [] });
+    expect(r).toMatchObject({ answer: "Baraka Otieno's full blood count is back: 9.2 g/dL (reference 12 to 16).", rails: [] });
   });
 
   it("does not call the chat model for a message that carries no data", async () => {
     signIn("lab_technician");
     nvidia({ reply: "should not be used" });
-    expect((await answer("Where is Baraka's FBC?")).answer).toMatch(/Bench queue/);
+    data.getBench.mockResolvedValue([]);
+    expect((await answer("Where is Baraka's FBC?")).answer).toMatch(/nothing on the bench/);
     expect(sentToChat).toEqual([]);
   });
 });

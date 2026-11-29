@@ -19,6 +19,7 @@ const FAQ: Record<Role, Faq[]> = {
   nurse: [
     ask("What is old or missing today?"),
     ask("Show my patients' tests"),
+    ask("Draft an update for Baraka Otieno's family"),
     help("How do I mark a sample collected?", "Open Collect samples, find the patient and choose Collect. Check the name and age against the sample label first."),
     help("The lab sent a sample back. What now?", "It appears in Sent back with the lab's reason, for example haemolysed. Collect a new sample and mark it collected again."),
     help("Why can't I see some results?", "You see results only for the patients assigned to you. For anyone else you see where the test is, not what it shows."),
@@ -45,6 +46,7 @@ const FAQ: Record<Role, Faq[]> = {
   patient: [
     ask("Where are my tests?"),
     ask("Is my result ready?"),
+    ask("Matokeo yangu ya damu yako tayari?"),
     help("How do I open my result?", "When your doctor releases a result, choose See result and enter the one-time code sent to your phone."),
     help("Why is my test taking long?", "Some tests take longer, and sometimes a new sample is needed. If a test says Old, the hospital is already checking on it."),
     help("Can Nimmi explain my result?", "No. Your doctor will explain what your result means and what happens next."),

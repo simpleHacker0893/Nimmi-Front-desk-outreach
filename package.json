@@ -16,12 +16,14 @@
   "dependencies": {
     "@clerk/nextjs": "^7.10.10",
     "@neon/config": "^1.14.8",
-    "@neon/env": "^2.1.11",
     "@neondatabase/serverless": "^1.2.2",
     "@prisma/adapter-neon": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "@types/qrcode": "^1.5.5",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.83.0",
     "next": "16.4.6",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1"

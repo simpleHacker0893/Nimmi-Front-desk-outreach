@@ -77,14 +77,16 @@ describe("modelConfig", () => {
       apiKey: null,
       chatModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       safetyModel: "nvidia/nemotron-3.5-lightning-30b-a3b",
+      swahiliModel: "nvidia/nemotron-3-ultra-550b-a55b",
     });
   });
 
   it("takes the key and model ids from the environment", () => {
-    expect(modelConfig({ NVIDIA_API_KEY: "k", NIMMI_CHAT_MODEL: "nvidia/x", NIMMI_SAFETY_MODEL: "nvidia/y" })).toEqual({
+    expect(modelConfig({ NVIDIA_API_KEY: "k", NIMMI_CHAT_MODEL: "nvidia/x", NIMMI_SAFETY_MODEL: "nvidia/y", NIMMI_SWAHILI_MODEL: "nvidia/z" })).toEqual({
       apiKey: "k",
       chatModel: "nvidia/x",
       safetyModel: "nvidia/y",
+      swahiliModel: "nvidia/z",
     });
   });
 });

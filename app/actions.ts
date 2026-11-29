@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { AccessDenied, readViewer } from "@/lib/access";
-import { answer } from "@/lib/assistant/agent";
+import { answer, translateAnswer } from "@/lib/assistant/agent";
 import { faqFor } from "@/lib/assistant/faq";
 import { speak, transcribe, voiceConfig, VoiceError } from "@/lib/assistant/voice";
 import type { ActionResult } from "@/lib/contract";
@@ -29,8 +29,8 @@ async function run<T>(fn: () => Promise<ActionResult<T>>, refreshOnOk = true): P
   }
 }
 
-export async function orderTest(input: { patientId: string; testTypeId: string }) {
-  return run(() => data.orderTest({ patientId: String(input.patientId), testTypeId: String(input.testTypeId) }));
+export async function orderTest(input: { patientId: string; testTypeId: string; note?: string }) {
+  return run(() => data.orderTest({ patientId: String(input.patientId), testTypeId: String(input.testTypeId), note: str(input.note) }));
 }
 
 export async function moveTest(input: MoveTestInput) {
@@ -52,11 +52,11 @@ export async function requestResultCode(input: { labTestId: string }) {
 }
 
 // D55. Reads run inside lib/test-data under this session, so RBAC and the access log apply.
-export async function askNimmi(input: { question: string }) {
+export async function askNimmi(input: { question: string; lang?: string }) {
   const question = String(input.question ?? "").trim();
   if (!question || question.length > 500)
     return { ok: false as const, error: "VALIDATION" as const, message: "Ask a question of up to 500 characters." };
-  return run(async () => ({ ok: true as const, data: await answer(question) }), false);
+  return run(async () => ({ ok: true as const, data: await answer(question, input.lang === "sw" ? "sw" : "en") }), false);
 }
 
 const voiceFailed = (message: string) => ({ ok: false as const, error: "VALIDATION" as const, message });
@@ -69,12 +69,17 @@ export async function askNimmiVoice(form: FormData) {
     try {
       const transcript = (await transcribe(audio, audio.type, voiceConfig())).slice(0, 500);
       if (!transcript) return voiceFailed("Nimmi didn't hear a question. Try again, or type it.");
-      return { ok: true as const, data: { transcript, ...(await answer(transcript)) } };
+      return { ok: true as const, data: { transcript, ...(await answer(transcript, form.get("lang") === "sw" ? "sw" : "en")) } };
     } catch (error) {
       if (error instanceof VoiceError) return voiceFailed(error.message);
       throw error;
     }
   }, false);
+}
+
+/** Kiswahili for an answer already on screen, when the panel switches to SW; null keeps the English. */
+export async function translateToKiswahili(input: { text: string }) {
+  return run(async () => ({ ok: true as const, data: await translateAnswer(String(input.text ?? "")) }), false);
 }
 
 /** Kiswahili voice (mms-tts-swh) for an answer; null when no endpoint is set, so the browser reads it. */

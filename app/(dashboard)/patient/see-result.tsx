@@ -37,6 +37,12 @@ export function SeeResult({ id }: { id: string }) {
             <p className="text-3xl font-bold tabular-nums">
               {shown.text} {shown.unit && <span className="text-xl font-normal">{shown.unit}</span>}
             </p>
+            {shown.summary && (
+              <div className="rounded-md bg-sunken p-3">
+                <h3 className="font-bold">What your doctor says</h3>
+                <p className="mt-1">{shown.summary}</p>
+              </div>
+            )}
             <p>Talk to your doctor about what this means.</p>
           </div>
         ) : (

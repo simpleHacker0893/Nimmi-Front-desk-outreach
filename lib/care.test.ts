@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  ageFromDateOfBirth,
   checkCheckout,
+  JOURNEY,
+  journeyLabel,
   newPatientCode,
   CONSULTATION_FEE_KES,
   FORMULARY,
@@ -199,5 +202,35 @@ describe("newPatientCode (D43: opaque, random, never derived from identity)", ()
     expect(code).toMatch(/^NMK-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
     expect(normaliseCode(code.toLowerCase())).toBe(code);
     expect(new Set(Array.from({ length: 50 }, newPatientCode)).size).toBe(50);
+  });
+});
+
+describe("journey labels (the nurse's stepper)", () => {
+  it("follow the founder's journey, and a finished visit shows its outcome", () => {
+    expect(JOURNEY.map((s) => journeyLabel(s, null))).toEqual([
+      "Registered",
+      "Triaged",
+      "With doctor",
+      "Referred",
+      "Awaiting payment",
+      "Ready for checkout",
+      "Checked out",
+    ]);
+    expect(journeyLabel("checked_out", "discharged_home")).toBe("Discharged home");
+    expect(journeyLabel("checked_out", "deceased")).toBe("Deceased");
+  });
+});
+
+describe("ageFromDateOfBirth (register form fills the age box)", () => {
+  const now = new Date("2026-11-29T10:00:00Z");
+  it("counts whole years, one less before this year's birthday", () => {
+    expect(ageFromDateOfBirth("1986-04-12", now)).toBe(40);
+    expect(ageFromDateOfBirth("1986-12-01", now)).toBe(39);
+    expect(ageFromDateOfBirth("2026-11-29", now)).toBe(0);
+  });
+  it("is null for an empty, future or impossible date, like the server check", () => {
+    expect(ageFromDateOfBirth("", now)).toBeNull();
+    expect(ageFromDateOfBirth("2027-01-01", now)).toBeNull();
+    expect(ageFromDateOfBirth("1890-01-01", now)).toBeNull();
   });
 });

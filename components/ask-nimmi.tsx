@@ -1,11 +1,14 @@
 "use client";
 
-import { BookOpen, MessageCircle, Mic, Search, Send, ShieldCheck, Square, Volume2, X } from "lucide-react";
+import { BookOpen, MessageCircle, Mic, Pause, Play, Search, Send, ShieldCheck, Square, Volume2, X } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
-import { askNimmi, askNimmiVoice, assistantSetup, speakAnswer } from "@/app/actions";
+import { askNimmi, askNimmiVoice, assistantSetup, speakAnswer, translateToKiswahili } from "@/app/actions";
 import type { Faq } from "@/lib/assistant/faq";
 
-type Turn = { question: string; answer: string; guarded: boolean; spoken: boolean; fromGuide?: boolean };
+/** `original` keeps the English answer while a Kiswahili translation is shown, so EN can restore it. */
+type Turn = { id: number; question: string; answer: string; guarded: boolean; spoken: boolean; fromGuide?: boolean; lang?: Lang; original?: string };
+type NewTurn = Omit<Turn, "id">;
+type Player = { pause(): void; resume(): void; stop(): void };
 type Reply = Awaited<ReturnType<typeof askNimmi>>;
 type Lang = "en" | "sw";
 type Setup = Awaited<ReturnType<typeof assistantSetup>>;
@@ -30,9 +33,9 @@ const browserRecognition = () =>
   (window as unknown as { SpeechRecognition?: RecognitionCtor }).SpeechRecognition ??
   (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition;
 
-const toTurn = (question: string, r: Reply, spoken: boolean): Turn =>
+const toTurn = (question: string, r: Reply, spoken: boolean): NewTurn =>
   r.ok
-    ? { question, answer: r.data.answer, guarded: r.data.rails.length > 0, spoken }
+    ? { question, answer: r.data.answer, guarded: r.data.rails.length > 0, spoken, fromGuide: r.data.guide, lang: r.data.lang }
     : { question, answer: r.message, guarded: false, spoken };
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -47,14 +50,24 @@ export function AskNimmi() {
   const [listening, setListening] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [voiceNote, setVoiceNote] = useState("");
+  const [reading, setReading] = useState<{ id: number; paused: boolean } | null>(null);
+  const [translating, setTranslating] = useState(0);
   const stop = useRef<(() => void) | null>(null);
+  const player = useRef<Player | null>(null);
+  const nextId = useRef(0);
   const listenOnOpen = useRef(false);
   const end = useRef<HTMLLIElement>(null);
 
   useEffect(() => {
     if (open && !setup) assistantSetup().then(setSetup);
   }, [open, setup]);
-  useEffect(() => () => stop.current?.(), []);
+  useEffect(
+    () => () => {
+      stop.current?.();
+      player.current?.stop();
+    },
+    [],
+  );
   // The launcher's mic starts listening once the panel knows which voice engine to use.
   useEffect(() => {
     if (!setup || !listenOnOpen.current) return;
@@ -70,17 +83,43 @@ export function AskNimmi() {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [turns, pending]);
 
+  function translate(t: Turn) {
+    setTranslating((n) => n + 1);
+    translateToKiswahili({ text: t.answer })
+      .then((r) => {
+        if (!(r.ok && r.data)) return setVoiceNote("Some answers couldn't be translated, so they stay in English.");
+        const sw = r.data;
+        // Only if the answer is unchanged since we asked: the user may have switched back to English.
+        setTurns((ts) => ts.map((x) => (x.id === t.id && x.answer === t.answer ? { ...x, original: x.answer, answer: sw, lang: "sw" } : x)));
+      })
+      .finally(() => setTranslating((n) => n - 1));
+  }
+
+  function addTurn(turn: NewTurn) {
+    const t = { ...turn, id: nextId.current++ };
+    setTurns((ts) => [...ts, t]);
+    if (lang === "sw" && t.lang !== "sw") translate(t);
+  }
+
+  function chooseLang(l: Lang) {
+    if (l === lang) return;
+    stopReading();
+    setLang(l);
+    if (l === "sw") turns.filter((t) => t.lang !== "sw").forEach(translate);
+    else setTurns((ts) => ts.map((t) => (t.original ? { ...t, answer: t.original, original: undefined, lang: "en" } : t)));
+  }
+
   function ask(q: string, spoken: boolean) {
     startTransition(async () => {
-      const r = await askNimmi({ question: q });
-      setTurns((t) => [...t, toTurn(q, r, spoken)]);
+      const r = await askNimmi({ question: q, lang });
+      addTurn(toTurn(q, r, spoken));
       setQuestion("");
     });
   }
 
   function pick(f: Faq) {
     if (pending) return;
-    if (f.kind === "help") setTurns((t) => [...t, { question: f.question, answer: f.answer, guarded: false, spoken: false, fromGuide: true }]);
+    if (f.kind === "help") addTurn({ question: f.question, answer: f.answer, guarded: false, spoken: false, fromGuide: true, lang: "en" });
     else ask(f.question, false);
   }
 
@@ -93,9 +132,10 @@ export function AskNimmi() {
   function askAudio(audio: Blob) {
     const form = new FormData();
     form.set("audio", audio);
+    form.set("lang", lang);
     startTransition(async () => {
       const r = await askNimmiVoice(form);
-      if (r.ok) setTurns((t) => [...t, toTurn(r.data.transcript, r, true)]);
+      if (r.ok) addTurn(toTurn(r.data.transcript, r, true));
       else setVoiceNote(r.message);
     });
   }
@@ -154,19 +194,61 @@ export function AskNimmi() {
     else recogniseInBrowser();
   }
 
-  async function readAloud(text: string) {
+  function stopReading() {
+    player.current?.stop();
+    player.current = null;
+    setReading(null);
+  }
+
+  // Keeps a handle on whatever is speaking, so Pause, Resume and Stop act on it.
+  function startPlayer(id: number, p: Player) {
+    player.current = p;
+    setReading({ id, paused: false });
+  }
+  const finished = (p: Player) => () => {
+    if (player.current !== p) return;
+    player.current = null;
+    setReading(null);
+  };
+
+  async function readAloud(t: Turn) {
+    stopReading();
     setVoiceNote("");
-    // mms-tts-swh is a Kiswahili-only voice, so it is used only when Kiswahili is chosen.
-    if (lang === "sw" && setup?.textToSpeech) {
-      const r = await speakAnswer({ text });
+    const spoken = t.lang ?? "en";
+    // mms-tts-swh is a Kiswahili-only voice, so it reads only answers that are in Kiswahili.
+    if (spoken === "sw" && setup?.textToSpeech) {
+      const r = await speakAnswer({ text: t.answer });
       if (!r.ok) return setVoiceNote(r.message);
-      if (r.data) return void new Audio(r.data).play().catch(() => setVoiceNote("This browser couldn't play the audio."));
+      if (r.data) {
+        const audio = new Audio(r.data);
+        const p: Player = { pause: () => audio.pause(), resume: () => void audio.play(), stop: () => audio.pause() };
+        audio.onended = finished(p);
+        startPlayer(t.id, p);
+        return void audio.play().catch(() => {
+          stopReading();
+          setVoiceNote("This browser couldn't play the audio.");
+        });
+      }
     }
     if (!("speechSynthesis" in window)) return setVoiceNote("This browser can't read answers aloud.");
     speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = LOCALE.en; // answers are always English (D44)
+    const utterance = new SpeechSynthesisUtterance(t.answer);
+    utterance.lang = LOCALE[spoken];
+    // Without an explicit voice, many browsers read Kiswahili text with an English voice.
+    const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith(spoken));
+    if (voice) utterance.voice = voice;
+    const p: Player = { pause: () => speechSynthesis.pause(), resume: () => speechSynthesis.resume(), stop: () => speechSynthesis.cancel() };
+    utterance.onend = finished(p);
+    utterance.onerror = finished(p);
+    startPlayer(t.id, p);
     speechSynthesis.speak(utterance);
+  }
+
+  function togglePause() {
+    if (!reading) return;
+    if (reading.paused) player.current?.resume();
+    else player.current?.pause();
+    setReading({ ...reading, paused: !reading.paused });
   }
 
   // One launcher for both ways in: type or talk.
@@ -203,7 +285,7 @@ export function AskNimmi() {
       <header className="flex items-center gap-3 border-b border-line py-2 pr-2 pl-4">
         <div className="min-w-0">
           <h2 className="font-bold text-ink">Ask Nimmi</h2>
-          <p className="text-sm text-muted">Where tests are, and how things work</p>
+          <p className="text-sm text-muted">Your role&apos;s assistant · English or Kiswahili</p>
         </div>
         <div role="group" aria-label="Voice language" className="ml-auto flex rounded-full border border-line p-0.5 text-sm">
           {(["en", "sw"] as const).map((l) => (
@@ -212,7 +294,7 @@ export function AskNimmi() {
               type="button"
               aria-pressed={lang === l}
               aria-label={l === "en" ? "English" : "Kiswahili"}
-              onClick={() => setLang(l)}
+              onClick={() => chooseLang(l)}
               disabled={listening}
               className="min-h-9 min-w-11 rounded-full px-2 font-bold text-muted aria-pressed:bg-accent aria-pressed:text-accent-ink"
             >
@@ -224,6 +306,7 @@ export function AskNimmi() {
           type="button"
           onClick={() => {
             stop.current?.();
+            stopReading();
             setOpen(false);
           }}
           aria-label="Close Ask Nimmi"
@@ -241,8 +324,8 @@ export function AskNimmi() {
             <Suggestions faq={faq} onPick={pick} disabled={pending} loading={!setup} />
           </li>
         )}
-        {turns.map((t, i) => (
-          <li key={i} className="space-y-2">
+        {turns.map((t) => (
+          <li key={t.id} className="space-y-2">
             <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-accent-soft px-3 py-2 text-ink">
               {t.spoken && <span className="block text-xs text-muted">You said</span>}
               {t.question}
@@ -260,13 +343,30 @@ export function AskNimmi() {
                     <ShieldCheck aria-hidden className="size-3.5" /> A guardrail shaped this answer
                   </span>
                 )}
-                <button type="button" onClick={() => readAloud(t.answer)} className="ml-auto flex min-h-9 items-center gap-1 font-bold text-accent hover:underline">
-                  <Volume2 aria-hidden className="size-4" /> Read aloud
-                </button>
+                {reading?.id === t.id ? (
+                  <span className="ml-auto flex items-center gap-1">
+                    <button type="button" onClick={togglePause} aria-label={reading.paused ? "Resume reading" : "Pause reading"} className="flex min-h-9 items-center gap-1 rounded-md px-2 font-bold text-accent hover:bg-raised">
+                      {reading.paused ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4" />}
+                      {reading.paused ? "Resume" : "Pause"}
+                    </button>
+                    <button type="button" onClick={stopReading} aria-label="Stop reading" className="flex min-h-9 items-center gap-1 rounded-md px-2 font-bold text-accent hover:bg-raised">
+                      <Square aria-hidden className="size-3.5" /> Stop
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" onClick={() => readAloud(t)} className="ml-auto flex min-h-9 items-center gap-1 font-bold text-accent hover:underline">
+                    <Volume2 aria-hidden className="size-4" /> Read aloud{t.lang === "sw" ? " (Kiswahili)" : ""}
+                  </button>
+                )}
               </div>
             </div>
           </li>
         ))}
+        {translating > 0 && (
+          <li className="text-muted" role="status">
+            Translating to Kiswahili…
+          </li>
+        )}
         {pending && (
           <li className="text-muted" role="status">
             Nimmi is checking…

@@ -7,10 +7,11 @@ import { DataTable } from "@/components/data-table";
 import { Dialog } from "@/components/dialog";
 import { formatDuration } from "@/components/format";
 import { FlagBadge } from "@/components/status-badge";
-import type { WorklistRow } from "@/lib/contract";
+import { JourneyStepper } from "@/components/journey-stepper";
+import type { VisitJourney, WorklistRow } from "@/lib/contract";
 import { COLLECT_CAPTION, COLLECT_COLUMNS } from "./columns";
 
-export function CollectList({ rows }: { rows: WorklistRow[] }) {
+export function CollectList({ rows, journeys }: { rows: WorklistRow[]; journeys: Record<string, VisitJourney | null> }) {
   // Lives above the rows: a collected row leaves the list on refresh, the message stays.
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -65,6 +66,11 @@ export function CollectList({ rows }: { rows: WorklistRow[] }) {
                 <p className="mt-3 font-bold">
                   {r.patient.name} · <span className="font-mono">{r.patient.patientCode}</span>
                 </p>
+                {journeys[r.patient.id] && (
+                  <div className="mt-4">
+                    <JourneyStepper {...journeys[r.patient.id]!} />
+                  </div>
+                )}
               </Dialog>
             ),
           },
