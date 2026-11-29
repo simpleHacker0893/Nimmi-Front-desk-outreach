@@ -288,3 +288,61 @@ _Frontend engineer, 2026-11-29. Mid-run direction from the lead was folded in: G
 4. Onboarding and pilot copy are mine (not in 03-ux). Please confirm.
 5. Wambui's Clerk email is `nimmi.patient.amina+clerk_test@example.com` (a leftover name). Rename it in Clerk?
 6. The footer "Hackathon brief" links to `docs/research/hackathon-brief.md` on `main`. It works once that file is on `main`.
+
+# Sidebar search hub: finish, founder toggle, WCAG 2.2 fixes
+
+_Frontend engineer, 2026-11-29. Picked up earlier agents' uncommitted work. Most of it landed in a6c3dbf, which another agent committed while I was working. I did not commit._
+
+## Already in place (checked, not rebuilt)
+- The hub pages `/reception/today|ready|sent-back|by-test`, `/nurse/by-test`, `/doctor/sensitive`, `/lab/by-test` and `/patient/ready` are built on `_shared/list-page.tsx`, `worklist.tsx` and `data-table.tsx`.
+- `components/button.tsx`: row buttons read "Collect".
+- Phone masking (D40): `reception/_parts/reveal-phone.tsx` shows "Phone •••• 1234" with a **Show number to call** button. The button calls `revealPhoneToCall`, then shows a `tel:` link. This is in the panel header and in "Call the patient" on missing tests.
+- Icons `CalendarDays`, `ShieldAlert` and `Layers` are in the shell map. The founder's toggle request was already done: "Collapse sidebar" is now the first row, above search. It keeps aria-expanded, the collapsed tooltip, the 44 px target, PanelLeftClose/PanelLeft and `[`. The old bottom block is gone.
+
+## What I changed
+| File | Change |
+|---|---|
+| `components/shell.tsx` | `TabBar` split out of `Sidebar`. Sidebar search and Recently viewed links are `min-h-11`. `UserButton` gets `appearance.elements.userButtonAvatarBox` = 2.75rem as a style object, because Clerk's CSS outranks a Tailwind class. Added the care-flow NAV icons (`UserPlus`, `DoorOpen`, `Stethoscope`, `ClipboardList`, `Wallet`, `Pill`, `FileText`), which otherwise fall back to a circle. |
+| `components/app-shell.tsx` | New `tabbar` slot, rendered **after** `<main>` (`ViewerTabBar`, patient only, behind `<Suspense>`). |
+| `components/toast.tsx` | One `role="status"` element that is always in the tree, with only its text changing. Shows for 6 s, pauses on hover and focus (the timer restarts on leave), and has a 44 px **Dismiss** button outside the live text. A nested provider passes through, so `lab/layout.tsx` (not mine) still works with no second region. |
+| `components/once-toast.tsx` | Now just fires into the root region. The 3 s provider is gone. |
+| `app/layout.tsx` | `<ToastProvider>` wraps the app once. |
+| `app/(dashboard)/{accounts,doctor,patient}/layout.tsx` | Removed their own `ToastProvider`. |
+| `components/forbidden-panel.tsx` | "Go to my dashboard" goes to `/dashboard`. |
+| `app/(dashboard)/reception/_parts/reveal-phone.tsx` | The tel: link is `min-h-11`. |
+| `components/data-table.tsx` | On phones, an empty cell (for example, no Flag) hides its label row. |
+| `app/globals.css` | When the patient tab bar is present, Ask Nimmi's pill is lifted above it (before, it covered "My details" and "My record"), and `<main>` gets matching bottom padding. |
+
+## Evidence (playwright-cli against :3000, demo sign-in links)
+Red first, on `/patient` at 390: the tab bar came before `<main>`, the avatar trigger was 28 px, and there were 2 status regions. Green after the fixes:
+
+| Check | Result |
+|---|---|
+| Patient 390: DOM order | `<main>` comes before `#tabbar` |
+| Avatar trigger | 44 px (patient and reception) |
+| Status regions | exactly 1, still present after Dismiss |
+| Toast shown, untouched | 6017 ms (timed by a MutationObserver in the page) |
+| Toast after 9 s hover / 8 s focus on Dismiss | still showing; gone 6.0 s after the pointer leaves; Enter on Dismiss clears it |
+| Reception 1440: first sidebar control | "Collapse sidebar" (44 px, y=64, aria-expanded=true); `[` sets it to false |
+| Sidebar search / Recently viewed link / tel link / drawer search at 390 | 44 / 44 / 44 / 44 px |
+| Phone reveal | no `tel:` link until the button is pressed, then `tel:+2547…` |
+| Forbidden (reception on `/doctor/sensitive`) | link `href=/dashboard`, lands on `/reception` |
+| Hub pages at 1440 and 390 for each role | h1 renders, no horizontal overflow |
+
+Screens: `hub-a11y-patient-tabbar-390`, `hub-a11y-toast-1440`, `hub-sidebar-top-toggle-1440`, `hub-sidebar-collapsed-top-toggle-1440`, `hub-panel-phone-revealed-1440`, `hub-forbidden-reception-on-doctor-sensitive-1440`, `hub-sidebar-drawer-390`, and `hub-{reception-today,reception-ready,reception-sent-back,nurse-my-patients,nurse-by-test,doctor-sensitive,lab-by-test,accounts}-{1440,390}`.
+
+```
+> npx tsc --noEmit        (exit 0)
+> npm test                Test Files 32 passed (32) · Tests 592 passed | 2 todo (594)
+```
+During the run, `lib/care-data.test.ts` (the backend's care-flow tests) was red for a while, then went green. None of my files were involved.
+
+## Not done / for others
+- **Lab pages log a dev-only server error.** It is `TypeError: Cannot read properties of undefined (reading 'findFirst')`, from `db.accessGrant.findFirst` in `lib/access.ts`. The running dev server's Prisma client predates the care_flow schema. Restart `next dev` after `prisma generate` and the migration (data/backend). The pages still render through client fallback.
+- `Button size="sm"` (the table "Open" and the row actions) is 40 px, which is under the project's 44 px rule. The WCAG review didn't list it. Bumping `sm` to `min-h-11` is one line in `components/button.tsx`, but it changes `button.test.ts` and every row's height. That is the designer's call.
+- The care-flow NAV routes (`/reception/register` exists now; `/reception/visits`, `/nurse/triage`, `/doctor/queue`, `/accounts/visits`, `/patient/medicines`, `/patient/record`) are not part of this task. The patient tab bar now has 5 items, so labels wrap to two lines at 390.
+- I didn't trigger the no-role toast with a real no-role account (I know of no demo account for it). It uses the same `OnceToast` and root region that were verified above.
+
+## Open questions
+21. Should `Button size="sm"` meet the 44 px rule too? (See above.)
+22. The patient tab bar has 5 items at 390. Should "My medicines" and "My record" live under "My details" on phones?

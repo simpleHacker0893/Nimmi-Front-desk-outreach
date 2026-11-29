@@ -110,11 +110,9 @@ function resultFor(name: string, force?: "H" | "L" | "N") {
   };
   const options = TEXT_RESULTS[name];
   if (options)
-    return { value: force === "H" ? options[1] : options[rand() < 0.75 ? 0 : 1], unit: null, referenceLow: null, referenceHigh: null };
+    return { value: force === "H" ? options[1] : force === "N" ? options[0] : options[rand() < 0.75 ? 0 : 1], unit: null, referenceLow: null, referenceHigh: null };
   switch (name) {
     case "Full blood count": return num(8, 17, 12, 17, "g/dL (Hb)");
-    case "Malaria (blood slide)": return text(["No malaria parasites seen", "P. falciparum seen (+)"]);
-    case "Malaria rapid test": return text(["Negative", "Positive (P. falciparum)"]);
     case "Random blood sugar": return num(3, 15, 3.9, 7.8, "mmol/L");
     case "HbA1c": return num(4.5, 11, 4, 5.6, "%");
     case "Urea, electrolytes & creatinine": return num(50, 300, 62, 115, "µmol/L (creatinine)", 0);
@@ -347,7 +345,29 @@ const PATIENTS: PatientDef[] = [
   { name: "Esther Nyambura Gichuru", sex: "female", age: 86, pool: "inpatient" },
   { name: "Daniel Kilonzo", sex: "male", age: 44, pool: "openOut" },
   { name: "Caroline Moraa", sex: "female", age: 27, pool: "endedToday" },
+  // 102+: care-flow fixtures, one or more per visit stage. Appended so earlier patients keep their draws.
+  { name: "Njambi Wangari Gitau", sex: "female", age: 41, pool: "openOut", stage: "registered" },
+  { name: "Juma Mwinyi Bakari", sex: "male", age: 36, pool: "openOut", stage: "registered" },
+  { name: "Lokwang Ekai", sex: "male", age: 29, pool: "openOut", stage: "registered" },
+  { name: "Mumbi Waithera", sex: "female", age: 3, pool: "openOut", stage: "registered" },
+  { name: "Odera Okello", sex: "male", age: 52, pool: "openOut", stage: "triaged" },
+  { name: "Chelangat Ngetich", sex: "female", age: 24, pool: "openOut", stage: "triaged" },
+  { name: "Ali Hussein Noor", sex: "male", age: 67, pool: "openOut", stage: "triaged" },
+  { name: "Nalangu Nkoitiko", sex: "female", age: 33, pool: "openOut", stage: "triaged" },
+  { name: "Kamene Mutheu", sex: "female", age: 45, pool: "openOut", stage: "with_doctor" },
+  { name: "Ekiru Lomuria", sex: "male", age: 38, pool: "openOut", stage: "with_doctor" },
+  { name: "Nanjala Wanyonyi", sex: "female", age: 7, pool: "openOut", stage: "with_doctor" },
+  { name: "Raj Kumar Varsani", sex: "male", age: 58, pool: "openOut", stage: "with_doctor" },
+  { name: "Moraa Kemunto", sex: "female", age: 31, pool: "openOut", stage: "awaiting_payment", complaint: 6 },
+  { name: "Rashid Omar Salim", sex: "male", age: 44, pool: "openOut", stage: "awaiting_payment", complaint: 1 },
+  { name: "Jemutai Kiprop", sex: "female", age: 27, pool: "openOut", stage: "ready_to_leave", complaint: 3 },
+  { name: "Mwikali Nzioka", sex: "female", age: 39, pool: "openOut", stage: "ready_to_leave", complaint: 0 },
+  { name: "Gakuru Ndungu", sex: "male", age: 79, pool: "endedPast", type: "inpatient", outcome: "deceased" },
+  { name: "Awuor Anyango Ogola", sex: "female", age: 84, pool: "endedToday", type: "emergency", outcome: "deceased" },
+  { name: "Saitoti Ole Kaelo", sex: "male", age: 47, pool: "endedToday", outcome: "admitted" },
+  { name: "Halima Abdalla Said", sex: "female", age: 35, pool: "endedPast", outcome: "referred_out" },
 ];
+const FIRST_CARE_FIXTURE = 102;
 const REVOKED_CODE_PATIENT = 35;
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -400,6 +420,7 @@ type Spec = {
   minutesInStep?: number; // exact time resting in current step
   sinceCollected?: number; // exact minutes since sample collected (sample_collected / in_analysis)
   createdMinutesAgo?: number; // inpatient missing
+  pool?: Pool; // round-robin within this pool only (long-TAT types go to inpatients)
 };
 
 const SENT_BACK_REASONS = ["haemolysed", "clotted", "insufficient volume", "mislabelled", "wrong tube"];
@@ -413,7 +434,7 @@ function buildSpecs(): Spec[] {
   const pinned: Spec[] = [
     { step: "in_analysis", kind: "old", patient: 0, type: "Full blood count", sinceCollected: 85.5 }, // "1 h 25 min, 25 min over"
     { step: "released_to_patient", kind: "ok", patient: 0, type: "Malaria rapid test", minutesInStep: 40, force: "N" },
-    { step: "released_to_doctor", kind: "ok", patient: 0, type: "Random blood sugar", minutesInStep: 20 },
+    { step: "released_to_doctor", kind: "ok", patient: 0, type: "Random blood sugar", minutesInStep: 20, force: "N" },
     { step: "in_analysis", kind: "ok", patient: 1, type: "HbA1c", sinceCollected: 300 },
     { step: "released_to_doctor", kind: "ok", patient: 1, type: "Urea, electrolytes & creatinine", minutesInStep: 90, force: "H" },
     { step: "released_to_doctor", kind: "ok", patient: 2, type: "Pregnancy test", sensitive: true, minutesInStep: 35 },
@@ -423,11 +444,21 @@ function buildSpecs(): Spec[] {
     { step: "in_analysis", kind: "ok", patient: 4, type: "Liver function tests", sinceCollected: 70 },
     { step: "paid", kind: "missing", patient: 5, type: "Urinalysis", minutesInStep: sincePaid >= 60 ? sincePaid : 180 },
     { step: "paid", kind: "missing", patient: 13, type: "Full blood count", createdMinutesAgo: 30 * 60 }, // inpatient > 24 h
+    { step: "released_to_patient", kind: "ok", patient: 114, type: "H. pylori stool antigen", force: "H", minutesInStep: 50 },
+    { step: "released_to_patient", kind: "ok", patient: 115, type: "Typhoid (Salmonella antigen)", force: "H", minutesInStep: 35 },
+    { step: "released_to_patient", kind: "ok", patient: 116, type: "Urinalysis", force: "H", minutesInStep: 45 },
+    { step: "released_to_patient", kind: "ok", patient: 117, type: "Malaria rapid test", force: "H", minutesInStep: 30 },
   ];
+  const RESTING: TestStep[] = ["ordered", "paid", "sample_collected", "in_analysis", "sent_back", "released_to_doctor", "released_to_patient", "cancelled"];
+  const newTypeSpread: Spec[] = NEW_TYPES.flatMap((type) => {
+    const t = typeByName.get(type)!;
+    return RESTING.map((step) => ({ step, kind: "ok" as Kind, type, sensitive: t.sensitive, pool: t.tatMinutes > 300 ? "inpatient" as Pool : undefined }));
+  });
   const n = (count: number, s: Omit<Spec, "kind"> & { kind?: Kind }) =>
     Array.from({ length: count }, () => ({ kind: "ok" as Kind, ...s }));
   return [
     ...pinned,
+    ...newTypeSpread,
     // ordered 30
     ...n(22, { step: "ordered" }),
     ...n(6, { step: "ordered", kind: "old" }),
@@ -476,7 +507,14 @@ function buildSpecs(): Spec[] {
 // ---------------------------------------------------------------------------
 type VisitRow = {
   id: string; patientId: string; type: VisitType; startedAt: Date; endedAt: Date | null;
-  pool: Pool; patientIndex: number; doctor: string; nurse: string | null; anchorMinutes: number;
+  pool: Pool; patientIndex: number; doctor: string | null; nurse: string | null; anchorMinutes: number;
+  registeredByUserId: string; outcome: VisitOutcome | null; checkedOutByUserId: string | null;
+  billStatus: BillStatus; billPaymentMethod: PaymentMethod | null; billClearedAt: Date | null; billClearedByUserId: string | null;
+};
+type LabRow = {
+  id: string; visitId: string; testTypeId: string; requestedByUserId: string; currentStep: TestStep; stepEnteredAt: Date;
+  sampleCollectedAt: Date | null; paymentMethod: PaymentMethod | null; value: string | null; unit: string | null;
+  referenceLow: number | null; referenceHigh: number | null; createdAt: Date;
 };
 type EventRow = { id: string; labTestId: string; fromStep: TestStep | null; toStep: TestStep; actorUserId: string; actorRole: Role; reason: string | null; at: Date };
 
@@ -489,14 +527,18 @@ function main_build() {
   let nurseTurn = 0;
   const visits: VisitRow[] = patients.map((p, i) => {
     const def = PATIENTS[i];
-    const type: VisitType = def.pool === "inpatient" ? "inpatient" : def.pool === "emergency" ? "emergency" : "outpatient";
+    const type: VisitType = def.type ?? (def.pool === "inpatient" ? "inpatient" : def.pool === "emergency" ? "emergency" : "outpatient");
     const needsNurse = type !== "outpatient" || i % 3 === 0;
+    const beforeDoctor = def.stage === "registered" || def.stage === "triaged";
     return {
       id: newId("vis"), patientId: p.id, type, startedAt: NOW, endedAt: null, pool: def.pool, patientIndex: i,
       // patient 0 (Baraka 34) gets the first doctor (Dr Kamau)
-      doctor: i < 10 || i % 10 === 0 ? pick(staff.doctor, 0, "doctor") : otherDoctors[i % otherDoctors.length],
-      nurse: needsNurse ? nurses[nurseTurn++ % nurses.length] : null,
+      doctor: beforeDoctor ? null
+        : i < 10 || i % 10 === 0 || (def.stage && i % 2 === 0) ? pick(staff.doctor, 0, "doctor") : otherDoctors[i % otherDoctors.length],
+      nurse: needsNurse && def.stage !== "registered" ? nurses[nurseTurn++ % nurses.length] : null,
       anchorMinutes: 0,
+      registeredByUserId: pick(staff.receptionist, i, "receptionist"),
+      outcome: null, checkedOutByUserId: null, billStatus: "open", billPaymentMethod: null, billClearedAt: null, billClearedByUserId: null,
     };
   });
   const pools: Record<Pool, VisitRow[]> = { openOut: [], inpatient: [], emergency: [], endedToday: [], endedPast: [] };
@@ -504,13 +546,14 @@ function main_build() {
   pools.endedPast.forEach((v, k) => (v.anchorMinutes = [1, 2, 3, 4, 6][k % 5] * 1440 + 120));
   pools.inpatient.forEach((v, k) => (v.anchorMinutes = (1 + (k % 4)) * 1440));
   // The named demo patients (Baraka x2, Faith x2, Wambui, Kiprotich) keep only their pinned tests.
-  const rrPool = (...ps: Pool[]) => ps.flatMap((p) => pools[p]).filter((v) => v.patientIndex > 5);
+  // The care-flow fixtures (102+) also keep only their pinned tests.
+  const rrPool = (...ps: Pool[]) => ps.flatMap((p) => pools[p]).filter((v) => v.patientIndex > 5 && v.patientIndex < FIRST_CARE_FIXTURE);
   const openAll = rrPool("openOut", "emergency", "inpatient");
   const releasedAll = rrPool("openOut", "emergency", "inpatient", "endedToday");
   const rr: Record<string, number> = {};
   const roundRobin = (key: string, list: VisitRow[]) => list[(rr[key] = (rr[key] ?? -1) + 1) % list.length];
 
-  const labTests: Record<string, unknown>[] = [];
+  const labTests: LabRow[] = [];
   const events: EventRow[] = [];
   const lab = (i: number) => pick(staff.lab_technician, i, "lab_technician");
   const accounts = (i: number) => pick(staff.accounts_officer, i, "accounts_officer");
@@ -522,6 +565,7 @@ function main_build() {
     // 1. visit
     const visit =
       spec.patient !== undefined ? visits[spec.patient]
+      : spec.pool ? roundRobin(spec.pool, rrPool(spec.pool))
       : spec.kind === "missing" ? roundRobin("missing", rrPool("endedToday"))
       : spec.kind === "past" ? roundRobin("past", rrPool("endedPast"))
       : spec.step === "released_to_patient" ? roundRobin("released", releasedAll)
@@ -604,7 +648,7 @@ function main_build() {
       let actorUserId = lab(idx);
       let actorRole: Role = "lab_technician";
       let reason: string | null = null;
-      if (to === "ordered" || to === "cancelled" || to === "released_to_patient") { actorUserId = visit.doctor; actorRole = "doctor"; }
+      if (to === "ordered" || to === "cancelled" || to === "released_to_patient") { actorUserId = visit.doctor!; actorRole = "doctor"; }
       if (to === "paid") { actorUserId = accounts(idx); actorRole = "accounts_officer"; }
       if (to === "sample_collected" && collectedByNurse) { actorUserId = visit.nurse!; actorRole = "nurse"; }
       if (to === "sent_back") reason = SENT_BACK_REASONS[sbReason++ % SENT_BACK_REASONS.length];
@@ -620,7 +664,7 @@ function main_build() {
       id: labTestId,
       visitId: visit.id,
       testTypeId: typeName, // replaced by the real id at insert time
-      requestedByUserId: visit.doctor,
+      requestedByUserId: visit.doctor!,
       currentStep: spec.step,
       stepEnteredAt: times[path.length - 1],
       // a send-back clears the collection time (02-design §4); a retake sets it again
@@ -638,10 +682,12 @@ function main_build() {
   const preLab = new Set<TestStep>(["ordered", "paid", "sample_collected", "sent_back", "cancelled"]);
   for (const v of visits) {
     const tests = labTests.filter((lt) => lt.visitId === v.id);
-    const firstCreated = Math.min(NOW.getTime(), ...tests.map((lt) => (lt.createdAt as Date).getTime()));
+    const firstCreated = Math.min(NOW.getTime(), ...tests.map((lt) => lt.createdAt.getTime()));
     const defaultStart = v.pool === "inpatient" ? NOW.getTime() - v.anchorMinutes * MIN
       : v.pool === "endedPast" ? NOW.getTime() - v.anchorMinutes * MIN
       : NOW.getTime() - between(30, 240) * MIN;
+    const early = ({ registered: [5, 20], triaged: [20, 50], with_doctor: [40, 100] } as Partial<Record<Stage, number[]>>)[PATIENTS[v.patientIndex].stage!];
+    if (early) { v.startedAt = ago(between(early[0], early[1])); continue; }
     v.startedAt = new Date(Math.min(defaultStart, firstCreated - between(10, 40) * MIN));
     if (v.pool === "endedToday" || v.pool === "endedPast") {
       const ids = new Set(tests.map((lt) => lt.id));
@@ -650,17 +696,218 @@ function main_build() {
     }
   }
 
+  const care = buildCare(patients, visits, labTests, events, nurses);
+
   // 9. assigned clinicians. An assignment ends with the visit only when every test on it is finished
   //    (released to patient or cancelled); otherwise the doctor stays responsible for the open results.
-  const assignments: Record<string, unknown>[] = [];
+  const assignments: { id: string; visitId: string; staffUserId: string; role: ClinicianRole; assignedAt: Date; endedAt: Date | null }[] = [];
   for (const v of visits) {
     const done = labTests.filter((lt) => lt.visitId === v.id).every((lt) => lt.currentStep === "released_to_patient" || lt.currentStep === "cancelled");
     const endedAt = v.endedAt && done ? v.endedAt : null;
-    assignments.push({ id: newId("asg"), visitId: v.id, staffUserId: v.doctor, role: "doctor" as ClinicianRole, assignedAt: v.startedAt, endedAt });
-    if (v.nurse) assignments.push({ id: newId("asg"), visitId: v.id, staffUserId: v.nurse, role: "nurse" as ClinicianRole, assignedAt: v.startedAt, endedAt });
+    if (v.doctor) assignments.push({ id: newId("asg"), visitId: v.id, staffUserId: v.doctor, role: "doctor", assignedAt: v.startedAt, endedAt });
+    if (v.nurse) assignments.push({ id: newId("asg"), visitId: v.id, staffUserId: v.nurse, role: "nurse", assignedAt: v.startedAt, endedAt });
   }
 
-  return { patients, visits, labTests, events, assignments };
+  return { patients, visits, labTests, events, assignments, ...care };
+}
+
+// ---------------------------------------------------------------------------
+// Care flow on the same visits: triage, referrals, reports, prescriptions, bills, checkout, grants
+// ---------------------------------------------------------------------------
+/** [complaint, [temperature °C, systolic, diastolic, pulse, SpO2]] */
+const COMPLAINTS: Record<VisitType, [string, number[]][]> = {
+  outpatient: [
+    ["Fever, headache and body aches for 3 days", [38.2, 122, 78, 96, 98]],
+    ["High fever and chills since last night", [39.1, 118, 74, 108, 97]],
+    ["Cough and sore throat for a week", [37.4, 120, 80, 84, 97]],
+    ["Burning when passing urine", [37.3, 118, 76, 82, 99]],
+    ["Very thirsty, tired and passing urine often", [36.9, 134, 86, 86, 98]],
+    ["Diarrhoea and stomach cramps for 2 days", [37.6, 112, 70, 92, 98]],
+    ["Upper abdominal pain and heartburn after meals", [36.8, 126, 82, 78, 99]],
+    ["Headaches; known high blood pressure, ran out of tablets", [36.8, 168, 102, 88, 98]],
+    ["Feeling weak and dizzy, tires easily", [36.7, 104, 66, 98, 98]],
+    ["Joint pains and swelling of the knees", [36.9, 132, 84, 80, 98]],
+    ["Always tired and cold, gaining weight", [36.4, 128, 84, 62, 98]],
+    ["Missed period, nausea in the mornings", [36.9, 112, 72, 86, 99]],
+  ],
+  emergency: [
+    ["Chest pain since morning, sweating", [36.9, 178, 104, 118, 95]],
+    ["Difficulty breathing and wheezing", [37.8, 130, 84, 124, 88]],
+    ["Road accident: cut on the leg with heavy bleeding", [36.5, 96, 60, 126, 96]],
+    ["Vomiting blood since this morning", [36.8, 102, 64, 112, 97]],
+    ["Found collapsed at home, unresponsive", [35.4, 84, 50, 132, 86]],
+  ],
+  inpatient: [
+    ["Admitted: severe pneumonia, on oxygen", [38.9, 110, 70, 116, 91]],
+    ["Admitted: very high sugars, drowsy", [37.1, 140, 88, 104, 97]],
+    ["Admitted: severe malaria, vomiting and weak", [39.6, 98, 62, 122, 96]],
+    ["Admitted: swollen legs and breathless lying flat", [36.8, 164, 98, 108, 92]],
+    ["Admitted: dehydrated from diarrhoea", [37.9, 92, 58, 118, 97]],
+  ],
+};
+const REFERRAL_NOTES: Record<Department, string> = {
+  lab: "",
+  pharmacy: "Dispense as prescribed.",
+  radiology: "CXR PA: ?pneumonia / ?cardiomegaly.",
+  physiotherapy: "Mechanical low back pain. Assess, exercise plan.",
+  specialist_clinic: "MOPC review: BP poorly controlled on current Rx.",
+  nutrition: "Diet advice: raised sugar and lipids, weight reduction.",
+  counselling: "Psychosocial support and adherence counselling.",
+};
+const OTHER_DEPARTMENTS: Department[] = ["radiology", "physiotherapy", "specialist_clinic", "nutrition", "counselling"];
+const DONE_STEPS = new Set<TestStep>(["released_to_doctor", "released_to_patient", "cancelled"]);
+const RELEASED = new Set<TestStep>(["released_to_doctor", "released_to_patient"]);
+
+type Referral = { id: string; visitId: string; department: Department; note: string | null; status: ReferralStatus; referredByUserId: string; updatedByUserId: string | null; createdAt: Date; updatedAt: Date };
+type Rx = { id: string; visitId: string; prescribedByUserId: string; priceKes: number; counselledAt: Date | null; counselledByUserId: string | null; createdAt: Date };
+
+function buildCare(patients: ReturnType<typeof buildPatients>, visits: VisitRow[], labTests: LabRow[], events: EventRow[], nurses: string[]) {
+  const latest = NOW.getTime() - MIN;
+  const clamp = (ms: number) => new Date(Math.min(ms, latest));
+  const later = (d: Date, lo: number, hi: number) => clamp(d.getTime() + between(lo, hi) * MIN);
+  const eventAt = (labTestId: string, step: TestStep) => events.find((e) => e.labTestId === labTestId && e.toStep === step)?.at;
+  const accounts = pick(staff.accounts_officer, 0, "accounts_officer");
+  const reception = pick(staff.receptionist, 0, "receptionist");
+
+  const triages: Record<string, unknown>[] = [];
+  const referrals: Referral[] = [];
+  const reports: { id: string; labTestId: string; patientSummary: string; clinicalNote: string; doctorUserId: string; createdAt: Date }[] = [];
+  const prescriptions: Rx[] = [];
+  const lines: Record<string, unknown>[] = [];
+  let overrides = 0, extra = 0, rxTurn = 0, ended = 0, doneOpen = 0, triageTurn = 0;
+
+  for (const v of visits) {
+    const def = PATIENTS[v.patientIndex];
+    const fixture = v.patientIndex >= FIRST_CARE_FIXTURE;
+    const tests = labTests.filter((lt) => lt.visitId === v.id);
+    if (def.stage === "registered") continue;
+
+    // Triage: Nimmi suggests from the vitals and complaint; the nurse decides (a few overrides).
+    const list = COMPLAINTS[v.type];
+    const [complaint, [t, s, d, p, o]] = list[(def.complaint ?? v.patientIndex) % list.length];
+    const child = def.age < 12;
+    const vitals = {
+      temperatureC: +(t + between(-0.3, 0.3)).toFixed(1),
+      systolic: child ? null : Math.round(s + between(-6, 6)),
+      diastolic: child ? null : Math.round(d + between(-4, 4)),
+      pulse: Math.round(p + (child ? 20 : 0) + between(-5, 5)),
+      spo2: Math.min(100, Math.round(o + between(-1, 1))),
+    };
+    const suggested = suggestTriage({ ...vitals, complaint, ageYears: def.age });
+    let category: TriageCategory = suggested;
+    if (v.type === "outpatient" && !fixture && suggested !== "emergency" && ++triageTurn % 16 === 9) { category = suggested === "queue" ? "priority" : "queue"; overrides++; }
+    v.nurse ??= fixture && v.patientIndex % 2 === 0 ? nurses[0] : nurses[1 + (v.patientIndex % 2)];
+    const triageAt = later(v.startedAt, 3, 8);
+    triages.push({
+      id: newId("tri"), visitId: v.id, complaint, ...vitals, weightKg: +(def.age < 18 ? 3.5 + def.age * 2.8 : between(48, 92)).toFixed(1),
+      suggested, category, nurseUserId: v.nurse, at: triageAt,
+    });
+    if (!v.doctor) continue;
+
+    // Referrals. The lab referral mirrors the visit's lab tests.
+    const visitReferrals: Referral[] = [];
+    const refer = (department: Department, note: string | null, status: ReferralStatus, createdAt: Date, updatedAt: Date) =>
+      visitReferrals.push({ id: newId("ref"), visitId: v.id, department, note, status, referredByUserId: v.doctor!, updatedByUserId: status === "pending" ? null : v.nurse ?? v.doctor, createdAt, updatedAt: status === "pending" ? createdAt : updatedAt });
+    if (tests.length) {
+      const status: ReferralStatus = tests.every((lt) => DONE_STEPS.has(lt.currentStep)) ? "done"
+        : tests.some((lt) => lt.currentStep !== "ordered" && lt.currentStep !== "paid") ? "seen" : "pending";
+      const first = new Date(Math.min(...tests.map((lt) => lt.createdAt.getTime())));
+      const last = new Date(Math.max(...tests.map((lt) => lt.stepEnteredAt.getTime())));
+      refer("lab", tests.map((lt) => typeByName.get(lt.testTypeId)!.aliases[0]).join(", "), status, first, last);
+    }
+    if ((!fixture && v.patientIndex % 4 === 1) || def.outcome) {
+      const k = extra++;
+      const status: ReferralStatus = v.endedAt ? "done" : (["pending", "seen", "done"] as const)[k % 3];
+      const createdAt = later(triageAt, 10, 30);
+      const department: Department = def.outcome === "deceased" ? "radiology" : def.outcome ? "specialist_clinic" : OTHER_DEPARTMENTS[k % OTHER_DEPARTMENTS.length];
+      refer(department, REFERRAL_NOTES[department], status, createdAt, later(createdAt, 10, 40));
+    }
+
+    // Doctor reports on ~40% of released results (always the demo patients' and fixtures'), and medicines when the result calls for them.
+    const forced = v.patientIndex === 0 || v.patientIndex === 4 || fixture;
+    const rxLines: string[] = [];
+    let rxAt = 0;
+    for (const lt of tests.filter((x) => RELEASED.has(x.currentStep))) {
+      if (!forced && rand() >= 0.4) continue;
+      const flag = resultFlag(lt.testTypeId, lt.value!, lt.referenceLow, lt.referenceHigh);
+      const plan = CARE[lt.testTypeId][flag] ?? CARE[lt.testTypeId].N!;
+      const shown = `${lt.value}${lt.unit ? ` ${lt.unit.replace(/ \(.*\)$/, "")}` : ""}`;
+      const toDoctor = eventAt(lt.id, "released_to_doctor")!.getTime();
+      const toPatient = eventAt(lt.id, "released_to_patient")?.getTime() ?? Math.min(latest, toDoctor + 60 * MIN);
+      const createdAt = new Date(toDoctor + (toPatient - toDoctor) * between(0.2, 0.8)); // written before release to the patient
+      reports.push({ id: newId("rep"), labTestId: lt.id, patientSummary: plan.summary.replaceAll("{v}", shown), clinicalNote: plan.note.replaceAll("{v}", shown), doctorUserId: v.doctor, createdAt });
+      if (def.age >= 12) for (const drug of plan.drugs ?? []) if (!rxLines.includes(drug)) { rxLines.push(drug); rxAt = Math.max(rxAt, createdAt.getTime()); }
+    }
+    if (rxLines.length) {
+      const id = newId("rx");
+      const chosen = rxLines.slice(0, 3).map((drug) => FORMULARY.find((f) => f.drug === drug)!);
+      for (const f of chosen) {
+        const [dose, frequency, duration, instructions] = DOSING[f.drug];
+        lines.push({ id: newId("med"), prescriptionId: id, drug: f.drug, strength: f.strength, dose, frequency, duration, instructions, priceKes: f.priceKes });
+      }
+      const createdAt = clamp(rxAt + 2 * MIN);
+      const counselled = v.endedAt || rxTurn++ % 2 === 0;
+      const counselledAt = counselled ? later(createdAt, 5, 15) : null;
+      prescriptions.push({ id, visitId: v.id, prescribedByUserId: v.doctor, priceKes: chosen.reduce((n, f) => n + f.priceKes, 0), counselledAt, counselledByUserId: counselled ? v.nurse : null, createdAt });
+      const labDone = visitReferrals.every((r) => r.department !== "lab" || r.status === "done");
+      const status: ReferralStatus = v.endedAt || def.stage || labDone ? "done" : rxTurn % 2 ? "pending" : "seen";
+      refer("pharmacy", REFERRAL_NOTES.pharmacy, status, createdAt, later(createdAt, 5, 20));
+    }
+    referrals.push(...visitReferrals);
+
+    // Bill and checkout.
+    const rx = prescriptions.filter((x) => x.visitId === v.id);
+    if (v.endedAt) {
+      const k = ended++;
+      const lastCare = Math.max(triageAt.getTime(), ...rx.map((x) => (x.counselledAt ?? x.createdAt).getTime()),
+        ...visitReferrals.filter((r) => r.department !== "lab").map((r) => r.updatedAt.getTime()));
+      v.endedAt = clamp(Math.max(v.endedAt.getTime(), lastCare + between(8, 15) * MIN));
+      v.billClearedAt = new Date(Math.min(v.endedAt.getTime() - MIN, lastCare + between(3, 6) * MIN));
+      v.billClearedByUserId = accounts;
+      if (k % 7 === 3 || v.patientIndex === 118) v.billStatus = "waived";
+      else {
+        v.billStatus = "paid";
+        v.billPaymentMethod = patients[v.patientIndex].shaNumber && k % 3 === 0 ? "sha" : (["mpesa", "cash", "mpesa", "insurance"] as const)[k % 4];
+      }
+      v.outcome = def.outcome ?? (k % 9 === 4 ? "admitted" : k % 9 === 7 ? "referred_out" : "discharged_home");
+      // A death is recorded by the doctor; an admission by the nurse; everyone else leaves through reception.
+      v.checkedOutByUserId = v.outcome === "deceased" ? v.doctor : v.outcome === "admitted" ? v.nurse : reception;
+    } else if (visitReferrals.length && visitReferrals.every((r) => r.status === "done")) {
+      if (def.stage === "ready_to_leave" || (!fixture && doneOpen++ % 3 === 1)) {
+        const lastCare = Math.max(...visitReferrals.map((r) => r.updatedAt.getTime()), ...rx.map((x) => (x.counselledAt ?? x.createdAt).getTime()));
+        Object.assign(v, { billStatus: "paid", billPaymentMethod: v.patientIndex % 2 ? "mpesa" : "cash", billClearedAt: clamp(lastCare + 3 * MIN), billClearedByUserId: accounts });
+      }
+    }
+  }
+
+  // Access grants and a short "who viewed my record" history for Baraka Otieno (34).
+  const [baraka, wambui] = [patients[0], patients[4]];
+  const [drKamau, nurseNjeri] = [pick(staff.doctor, 0, "doctor"), nurses[0]];
+  const barakaUser = baraka.clerkUserId ?? "user_seed_patient_baraka";
+  const grant = (patientId: string, staffUserId: string, staffRole: Role, reason: string, grantedByUserId: string, grantedMinutesAgo: number, expiresAt: Date | null = null, revokedAt: Date | null = null) =>
+    ({ id: newId("grt"), patientId, staffUserId, staffRole, reason, grantedByUserId, grantedAt: ago(grantedMinutesAgo), expiresAt, revokedAt });
+  const grants = [
+    grant(baraka.id, drKamau, "doctor", "My doctor for this visit. Please follow up my results.", barakaUser, 70),
+    grant(baraka.id, nurseNjeri, "nurse", "The nurse looking after me today.", barakaUser, 65),
+    grant(baraka.id, "user_seed_doctor_2", "doctor", "Second opinion on my blood sugar last month.", barakaUser, 30 * 1440, ago(23 * 1440)),
+    grant(wambui.id, "user_seed_nurse_2", "nurse", "Nurse at the diabetes clinic.", wambui.clerkUserId ?? "user_seed_patient_wambui", 3 * 1440, null, ago(1440)),
+    grant(patients[1].id, "user_seed_doctor_3", "doctor", "Second opinion on raised creatinine.", drKamau, 600, new Date(NOW.getTime() + 7 * 1440 * MIN)),
+  ];
+  const barakaTests = labTests.filter((lt) => lt.visitId === visits[0].id);
+  const testOf = (name: string) => barakaTests.find((lt) => lt.testTypeId === name)!.id;
+  const log = (actorUserId: string, actorRole: Role, action: "view_clinical" | "view_value" | "grant_access", minutesAgo: number, labTestId: string | null = null) =>
+    ({ id: newId("log"), actorUserId, actorRole, patientId: baraka.id, labTestId, action, outcome: "allowed" as const, at: ago(minutesAgo) });
+  const accessLogs = [
+    log(barakaUser, "patient", "grant_access", 70),
+    log(barakaUser, "patient", "grant_access", 65),
+    log(drKamau, "doctor", "view_clinical", 60),
+    log(nurseNjeri, "nurse", "view_clinical", 50),
+    log(drKamau, "doctor", "view_value", 45, testOf("Malaria rapid test")),
+    log(nurseNjeri, "nurse", "view_value", 35, testOf("Malaria rapid test")),
+    log(drKamau, "doctor", "view_value", 12, testOf("Random blood sugar")),
+  ];
+
+  return { triages, referrals, reports, prescriptions, lines, grants, accessLogs, overrides };
 }
 
 // ---------------------------------------------------------------------------
@@ -688,19 +935,27 @@ async function main() {
     role.startsWith("_") ? [] : (Array.isArray(ids) ? ids : Object.values(ids)).filter(isPlaceholder).map(() => role));
   if (placeholders.length) console.warn(`seed-staff.json: ${placeholders.length} placeholder id(s) still in place (${[...new Set(placeholders)].join(", ")}); seeding anyway.`);
 
-  const { patients, visits, labTests, events, assignments } = main_build();
+  const { patients, visits, labTests, events, assignments, triages, referrals, reports, prescriptions, lines, grants, accessLogs, overrides } = main_build();
 
   await prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(
-      `TRUNCATE "AccessLog", "ResultCode", "TestEvent", "LabTest", "StaffAssignment", "Visit", "TestType", "Patient" CASCADE`);
+      `TRUNCATE "AccessLog", "AccessGrant", "ResultCode", "MedicationLine", "Prescription", "DoctorReport", "Referral", "Triage", "TestEvent", "LabTest", "StaffAssignment", "Visit", "TestType", "Patient" CASCADE`);
     const types = await tx.testType.createManyAndReturn({ data: TEST_TYPES, select: { id: true, canonicalName: true } });
     const typeId = new Map(types.map((t) => [t.canonicalName, t.id]));
     await tx.patient.createMany({ data: patients });
-    await tx.visit.createMany({ data: visits.map(({ id, patientId, type, startedAt, endedAt }) => ({ id, patientId, type, startedAt, endedAt })) });
-    await tx.staffAssignment.createMany({ data: assignments as never });
-    await tx.labTest.createMany({ data: labTests.map((lt) => ({ ...lt, testTypeId: typeId.get(lt.testTypeId as string)! })) as never });
+    await tx.visit.createMany({ data: visits.map(({ pool, patientIndex, doctor, nurse, anchorMinutes, ...row }) => row) });
+    await tx.staffAssignment.createMany({ data: assignments });
+    await tx.labTest.createMany({ data: labTests.map((lt) => ({ ...lt, testTypeId: typeId.get(lt.testTypeId)! })) });
     await tx.testEvent.createMany({ data: events });
-  }, { timeout: 120_000, maxWait: 30_000 });
+    await tx.triage.createMany({ data: triages as never });
+    await tx.referral.createMany({ data: referrals });
+    await tx.doctorReport.createMany({ data: reports });
+    await tx.prescription.createMany({ data: prescriptions });
+    await tx.medicationLine.createMany({ data: lines as never });
+    await tx.accessGrant.createMany({ data: grants });
+    // The app writes AccessLog only through lib/access.ts; the seed adds a short history so "who viewed my record" has rows.
+    await tx.accessLog.createMany({ data: accessLogs });
+  }, { timeout: 180_000, maxWait: 30_000 });
 
   // ---- proof ---------------------------------------------------------------
   const rows = await prisma.labTest.findMany({
@@ -709,6 +964,8 @@ async function main() {
   const counts = {
     TestType: await prisma.testType.count(), Patient: await prisma.patient.count(), Visit: await prisma.visit.count(),
     StaffAssignment: await prisma.staffAssignment.count(), LabTest: rows.length, TestEvent: await prisma.testEvent.count(),
+    Triage: await prisma.triage.count(), Referral: await prisma.referral.count(), DoctorReport: await prisma.doctorReport.count(),
+    Prescription: await prisma.prescription.count(), MedicationLine: await prisma.medicationLine.count(), AccessGrant: await prisma.accessGrant.count(), AccessLog: await prisma.accessLog.count(),
   };
   console.log("\nRows:", counts);
 
@@ -777,6 +1034,68 @@ async function main() {
   for (const i of [0, 4, 1]) console.log(`  code   ${patients[i].patientCode}  -> ${who(i)}`);
   console.log(`  code   ${revoked.patientCode}  -> revoked: "No patient found"`);
 
+  // ---- care-flow proof ------------------------------------------------------
+  const vrows = await prisma.visit.findMany({
+    include: { patient: true, triage: true, assignments: true, referrals: true, prescriptions: { include: { lines: true } }, labTests: { include: { testType: true, report: true } } },
+    orderBy: { startedAt: "asc" },
+  });
+  const stageOf = (v: (typeof vrows)[number]) => visitStage({
+    endedAt: v.endedAt, triaged: !!v.triage, doctorAssigned: v.assignments.some((a) => a.role === "doctor"),
+    referrals: v.referrals.map((r) => r.status), prescriptions: v.prescriptions.length, billStatus: v.billStatus,
+  });
+  const tally = (xs: (string | null)[]) => Object.fromEntries([...new Set(xs)].map((x) => [x ?? "—", xs.filter((y) => y === x).length]));
+  console.log("\nVisits by stage:", tally(vrows.map(stageOf)));
+  console.log("Checked-out visits by outcome:", tally(vrows.filter((v) => v.endedAt).map((v) => v.outcome)));
+  console.log("Bills:", tally(vrows.map((v) => `${v.billStatus}${v.billPaymentMethod ? `/${v.billPaymentMethod}` : ""}`)));
+  console.log("\nNew test types by step:");
+  console.table(NEW_TYPES.map((name) => ({ type: name, ...tally(rows.filter((x) => x.testType.canonicalName === name).map((x) => x.currentStep)) })));
+  const tri = vrows.flatMap((v) => (v.triage ? [v.triage] : []));
+  console.log(`Triage: ${tri.length} (category ${JSON.stringify(tally(tri.map((t) => t.category)))}; ${overrides} overridden by the nurse; ${tri.filter((t) => t.suggested !== t.category).length} differ from the suggestion)`);
+  const refs = vrows.flatMap((v) => v.referrals);
+  console.log("Referrals by department and status:");
+  console.table(Object.fromEntries([...new Set(refs.map((r) => r.department))].map((d) => [d, tally(refs.filter((r) => r.department === d).map((r) => r.status))])));
+  const rxs = vrows.flatMap((v) => v.prescriptions);
+  const releasedCount = rows.filter((x) => RELEASED.has(x.currentStep)).length;
+  console.log(`Doctor reports: ${reports.length} of ${releasedCount} released tests (${Math.round((100 * reports.length) / releasedCount)}%)`);
+  console.log(`Prescriptions: ${rxs.length} with ${rxs.reduce((n, p) => n + p.lines.length, 0)} medication lines; ${rxs.filter((p) => p.counselledAt).length} counselled by the nurse`);
+  const active = (g: { expiresAt: Date | null; revokedAt: Date | null }) => !g.revokedAt && (!g.expiresAt || g.expiresAt > NOW);
+  console.log(`Access grants: ${grants.filter(active).length} active, ${grants.filter((g) => g.expiresAt && g.expiresAt <= NOW).length} expired, ${grants.filter((g) => g.revokedAt).length} revoked; seeded access-log rows: ${accessLogs.length}`);
+
+  for (const p of vrows.filter((v) => v.patient.patientCode === patients[0].patientCode || v.patient.patientCode === patients[4].patientCode)) {
+    const bill = visitBill({ tests: p.labTests.map((x) => ({ priceKes: x.testType.priceKes, currentStep: x.currentStep })), prescriptions: p.prescriptions });
+    console.log(`\n${p.patient.name} (${PATIENTS[patients.findIndex((q) => q.id === p.patientId)].age})  code ${p.patient.patientCode}  stage ${stageOf(p)}`);
+    console.log(`  triage: "${p.triage?.complaint}"  suggested ${p.triage?.suggested}, nurse chose ${p.triage?.category}`);
+    console.log(`  referrals: ${p.referrals.map((r) => `${r.department} [${r.status}]`).join(", ")}`);
+    for (const x of p.labTests.filter((t) => t.report)) console.log(`  report on ${x.testType.canonicalName} (${x.value}): "${x.report!.patientSummary}"`);
+    for (const rx of p.prescriptions) console.log(`  prescription KES ${rx.priceKes}${rx.counselledAt ? " (counselled)" : ""}: ${rx.lines.map((l) => `${l.drug} ${l.strength}, ${l.dose} ${l.frequency} for ${l.duration}`).join("; ")}`);
+    console.log(`  bill: ${p.billStatus}, total KES ${bill.totalKes}, already paid ${bill.alreadyPaidKes}, due ${bill.dueKes}`);
+  }
+  console.log(`  Baraka Otieno (34) grants: ${grants.filter((g) => g.patientId === patients[0].id).map((g) => `${g.staffRole} ${g.staffUserId} ${active(g) ? "active" : "expired"}`).join("; ")}`);
+
+  const fixtureStages = PATIENTS.flatMap((d, i) => (d.stage ? [[i, d.stage] as const] : []));
+  for (const [i, want] of fixtureStages) {
+    const got = stageOf(vrows.find((v) => v.patientId === patients[i].id)!);
+    if (got !== want) problems.push(`${who(i)}: stage ${got}, expected ${want}`);
+  }
+  if (vrows.some((v) => v.outcome === "deceased" && (v.patientId === patients[0].id || v.patientId === patients[4].id))) problems.push("a demo patient is deceased");
+  for (const rx of rxs) if (rx.priceKes !== rx.lines.reduce((n, l) => n + l.priceKes, 0)) problems.push(`${rx.id}: price != sum of lines`);
+  for (const v of vrows) {
+    if (v.prescriptions.length && !v.referrals.some((r) => r.department === "pharmacy")) problems.push(`${v.id}: prescription without pharmacy referral`);
+    if (v.labTests.length && !v.referrals.some((r) => r.department === "lab")) problems.push(`${v.id}: lab tests without lab referral`);
+    if (v.endedAt && (v.billStatus === "open" || !v.outcome || !v.billClearedAt)) problems.push(`${v.id}: checked out with an open bill or no outcome`);
+  }
+  console.log(`Care-flow consistency: ${problems.length === 0 ? "OK (fixture stages, prices, lab/pharmacy referrals, checked-out bills)" : problems.join("\n")}`);
+
+  console.log("\nWho to search for each visit stage:");
+  const stages = [...new Set(vrows.map(stageOf))];
+  for (const s of stages) {
+    const vs = vrows.filter((v) => stageOf(v) === s);
+    const named = vs.filter((v) => patients.findIndex((q) => q.id === v.patientId) >= FIRST_CARE_FIXTURE).concat(vs).slice(0, 3);
+    console.log(`  ${s.padEnd(16)} ${[...new Set(named)].map((v) => `${who(patients.findIndex((q) => q.id === v.patientId))} ${v.patient.patientCode}${v.outcome ? ` [${v.outcome}]` : ""}`).join("; ")}`);
+  }
+  for (const v of vrows.filter((x) => x.outcome && x.outcome !== "discharged_home" && patients.findIndex((q) => q.id === x.patientId) >= FIRST_CARE_FIXTURE))
+    console.log(`  ${v.outcome!.padEnd(16)} ${who(patients.findIndex((q) => q.id === v.patientId))} ${v.patient.patientCode}`);
+
   // append-only trigger proof (nothing is left behind: the failed statement rolls its transaction back)
   const rejected = async (label: string, attempt: () => Promise<unknown>) => {
     try {
@@ -795,7 +1114,8 @@ async function main() {
     const log = await tx.accessLog.create({ data: { actorUserId: "seed-proof", action: "search", outcome: "allowed" } });
     await tx.accessLog.delete({ where: { id: log.id } });
   }));
-  if (await prisma.accessLog.count()) problems.push("AccessLog proof row was left behind");
+  // the running app may log concurrently, so look only for the probe row
+  if (await prisma.accessLog.count({ where: { actorUserId: "seed-proof" } })) problems.push("AccessLog proof row was left behind");
 
   await prisma.$disconnect();
   if (problems.length) process.exit(1);

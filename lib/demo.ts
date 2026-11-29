@@ -1,6 +1,5 @@
 import "server-only";
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { redirect } from "next/navigation";
 import staff from "@/scripts/seed-staff.json";
 import { homeFor, type Role } from "./policy";
 
@@ -49,12 +48,4 @@ export async function demoSignInUrl(userId: string, home: string): Promise<strin
   if (sessionId) await clerk.sessions.revokeSession(sessionId);
   const { token } = await clerk.signInTokens.createSignInToken({ userId, expiresInSeconds: 60 });
   return `/sign-in?__clerk_ticket=${encodeURIComponent(token)}&redirect_url=${encodeURIComponent(home)}`;
-}
-
-export async function startDemo(form: FormData): Promise<void> {
-  "use server";
-  const userId = String(form.get("userId") ?? "");
-  const check = checkDemoSignIn(userId);
-  if (!check.ok) redirect(`/?demo=${check.reason}`);
-  redirect(await demoSignInUrl(userId, check.home));
 }

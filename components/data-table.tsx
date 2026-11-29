@@ -93,7 +93,7 @@ export function DataTable({ caption, columns, rows, emptyText, state = "ready" }
                   <td
                     key={c.key}
                     data-label={c.header}
-                    className="px-4 py-3 align-top max-sm:flex max-sm:gap-3 max-sm:px-0 max-sm:py-1 max-sm:before:w-28 max-sm:before:shrink-0 max-sm:before:text-sm max-sm:before:text-muted max-sm:before:content-[attr(data-label)]"
+                    className="px-4 py-3 align-top max-sm:flex max-sm:has-[>div:empty]:hidden max-sm:gap-3 max-sm:px-0 max-sm:py-1 max-sm:before:w-28 max-sm:before:shrink-0 max-sm:before:text-sm max-sm:before:text-muted max-sm:before:content-[attr(data-label)]"
                   >
                     <div>{row.cells[c.key]}</div>
                   </td>

@@ -412,6 +412,8 @@ const THEMES = [
   { value: "system", label: "Match system theme", Icon: Monitor },
 ] as const;
 
+const noop = () => () => {};
+
 // Theme choice lives in the account menu so the top bar keeps only the role chip and avatar.
 export function AccountMenu() {
   const current = useHtmlData("theme") ?? "system";
@@ -420,6 +422,9 @@ export function AccountMenu() {
     else document.documentElement.dataset.theme = value;
     store("nimmi.theme", value);
   };
+  // Clerk's button only renders in the browser; a same-size placeholder avoids a hydration mismatch.
+  const mounted = useSyncExternalStore(noop, () => true, () => false);
+  if (!mounted) return <span aria-hidden className="block size-11 rounded-full bg-sunken" />;
   return (
     <UserButton appearance={{ elements: { userButtonAvatarBox: { width: "2.75rem", height: "2.75rem" } } }}>
       <UserButton.MenuItems>

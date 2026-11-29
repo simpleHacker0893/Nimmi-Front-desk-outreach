@@ -156,6 +156,8 @@ export const NAV: Record<Role, NavItem[]> = {
     { href: "/reception/ready", label: "Ready for patient", icon: "CircleCheck" },
     { href: "/reception/sent-back", label: "Sent back", icon: "Undo2" },
     { href: "/reception/by-test", label: "Browse by test", icon: "FlaskConical" },
+    { href: "/reception/register", label: "Register a patient", icon: "UserPlus" },
+    { href: "/reception/visits", label: "Visits & checkout", icon: "DoorOpen" },
   ],
   nurse: [
     { href: "/nurse", label: "Find a patient", icon: "Search" },
@@ -163,6 +165,9 @@ export const NAV: Record<Role, NavItem[]> = {
     { href: "/nurse/collect", label: "Collect samples", icon: "TestTube" },
     { href: "/nurse/worklist", label: "Old & missing", icon: "TriangleAlert" },
     { href: "/nurse/by-test", label: "Browse by test", icon: "FlaskConical" },
+    { href: "/nurse/register", label: "Register a patient", icon: "UserPlus" },
+    { href: "/nurse/triage", label: "Triage", icon: "Stethoscope" },
+    { href: "/nurse/visits", label: "Visits & checkout", icon: "DoorOpen" },
   ],
   lab_technician: [
     { href: "/lab", label: "Bench queue", icon: "FlaskConical" },
@@ -174,15 +179,19 @@ export const NAV: Record<Role, NavItem[]> = {
     { href: "/doctor", label: "New results", icon: "Inbox" },
     { href: "/doctor/sensitive", label: "Sensitive to release", icon: "ShieldAlert" },
     { href: "/doctor/patients", label: "My patients", icon: "Users" },
+    { href: "/doctor/queue", label: "Waiting to see me", icon: "ClipboardList" },
   ],
   accounts_officer: [
     { href: "/accounts", label: "Waiting for payment", icon: "Receipt" },
     { href: "/accounts/paid-today", label: "Paid today", icon: "Check" },
+    { href: "/accounts/visits", label: "Visits to clear", icon: "Wallet" },
   ],
   patient: [
     { href: "/patient", label: "My tests", icon: "List" },
     { href: "/patient/ready", label: "Results ready", icon: "CircleCheck" },
     { href: "/patient/details", label: "My details", icon: "User" },
+    { href: "/patient/medicines", label: "My medicines", icon: "Pill" },
+    { href: "/patient/record", label: "My record", icon: "FileText" },
   ],
 };
 

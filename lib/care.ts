@@ -2,6 +2,7 @@
 // role may see of a doctor report or a prescription. No I/O; lib/test-data.ts does the reads and writes.
 
 import { decide, type Relationship, type Role } from "./policy";
+import { ageOn } from "./projection";
 import { normalisePhone } from "./search-input";
 import type { TestStep } from "./tests";
 
@@ -91,6 +92,12 @@ function birthDate(dob: string, age: number | null | undefined, now = new Date()
   return new Date(Date.UTC(now.getUTCFullYear() - age, 0, 1));
 }
 
+/** What the register form shows in the age box once a date of birth is picked. */
+export function ageFromDateOfBirth(dob: string, now = new Date()): number | null {
+  const d = birthDate(dob, null, now);
+  return d && ageOn(d, now);
+}
+
 export type Registration = { name: string; dateOfBirth: Date; sex: Sex; phone: string; nationalId: string | null; shaNumber: string | null };
 
 export function parseRegistration(input: Record<string, unknown>): Parsed<Registration> {
@@ -177,15 +184,30 @@ export function visitBill(input: { tests: { priceKes: number; currentStep: TestS
 
 export type VisitStage = "registered" | "triaged" | "with_doctor" | "referred" | "awaiting_payment" | "ready_to_leave" | "checked_out";
 
-export const STAGE_LABEL: Record<VisitStage, string> = {
+const STAGE_LABEL: Record<VisitStage, string> = {
   registered: "Registered",
   triaged: "Triaged",
   with_doctor: "With doctor",
   referred: "Referred",
   awaiting_payment: "Awaiting payment",
-  ready_to_leave: "Ready to leave",
+  ready_to_leave: "Ready for checkout",
   checked_out: "Checked out",
 };
+
+/** The visit journey in order, for the stepper. */
+export const JOURNEY = Object.keys(STAGE_LABEL) as VisitStage[];
+
+// Plain words; "Deceased" is stated respectfully, never "RIP" or a symbol (D64).
+export const OUTCOME_LABEL: Record<VisitOutcome, string> = {
+  discharged_home: "Discharged home",
+  admitted: "Admitted",
+  referred_out: "Referred out",
+  deceased: "Deceased",
+};
+
+export function journeyLabel(stage: VisitStage, outcome: VisitOutcome | null): string {
+  return stage === "checked_out" && outcome ? OUTCOME_LABEL[outcome] : STAGE_LABEL[stage];
+}
 
 export function visitStage(v: {
   endedAt: Date | null;

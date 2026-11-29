@@ -20,4 +20,11 @@ AccessGrant, Visit billing/outcome columns, new AccessAction values).
 
 Gates per slice: `npm test` and `npx tsc --noEmit`.
 
+## Changes during the build
+
+- **No NAV link without a page** (founder hit a 404 at `/reception/register`): the 9 care-flow NAV entries were removed, `lib/nav-routes.test.ts` now fails on any NAV href without a `page.tsx`, and each entry comes back only once its page renders. Registration came first: `/reception/register` and `/nurse/register` render and are back in NAV.
+- **Doctor orders a test = lab referral** (founder): `orderTest` takes an optional note and opens a pending Lab referral (or reuses an open one); the doctor's patient page gets an "Order a test" form (slice 5).
+- **Nurse sees the journey before acting** (founder): pure `visitStage` / `JOURNEY` / `journeyLabel` in `lib/care.ts`; `getVisitJourney(patientId)` in `lib/test-data.ts`; a compact stepper on the nurse's patient page and inside the Collect, Triage and Check-out confirms (slice 5). Ask Nimmi's family update (coordinator, `lib/assistant`) reuses `getVisitJourney`.
+- **Seam fix:** list-level `view_value` rows were written by `lib/test-data.ts` directly; they now go through `recordAccessMany` in `lib/access.ts`, so it is again the only AccessLog writer.
+
 Constraint: another frontend engineer is editing the shell, sidebar and `components/button.tsx`; slice 5 adds new route files and touches shared files only for one-line links.

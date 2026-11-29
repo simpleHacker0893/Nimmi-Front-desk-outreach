@@ -259,9 +259,16 @@ describe("revealResult: the patient's code (D30, D42)", () => {
     const code = await issueCode();
     expect(await revealResult({ labTestId: "lab_fbc", code: wrong(code) })).toMatchObject({ ok: false, error: "CODE_INVALID" });
     expect(rows.codes[0].attempts).toBe(1);
-    expect(await revealResult({ labTestId: "lab_fbc", code })).toEqual({ ok: true, data: { text: "12.4", unit: "g/dL" } });
+    expect(await revealResult({ labTestId: "lab_fbc", code })).toEqual({ ok: true, data: { text: "12.4", unit: "g/dL", summary: null } });
     expect(await revealResult({ labTestId: "lab_fbc", code })).toMatchObject({ ok: false, error: "CODE_EXPIRED" });
     expect(valueLogs()).toEqual(["denied", "allowed", "denied"]);
+  });
+
+  it("the doctor's summary comes with the value, behind the same code; the clinical note never does (D59)", async () => {
+    rows.tests[0].report = { patientSummary: "Your blood count is normal.", clinicalNote: "Hb 12.4, no action." };
+    const result = await revealResult({ labTestId: "lab_fbc", code: await issueCode() });
+    expect(result).toEqual({ ok: true, data: { text: "12.4", unit: "g/dL", summary: "Your blood count is normal." } });
+    expect(JSON.stringify(result)).not.toContain("no action");
   });
 
   it("a code is used up after 5 wrong attempts", async () => {

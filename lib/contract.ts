@@ -157,3 +157,14 @@ export type RecordView = { staffName: string; role: Role | null; action: string;
 export type MyAccess = { grants: AccessGrantView[]; views: RecordView[] };
 
 export type StaffMember = { userId: string; name: string; role: Role };
+
+/** Where the patient is in their latest visit (the nurse's stepper; also for Ask Nimmi's family update). Status only, no values. */
+export type VisitJourney = {
+  visitId: string;
+  stage: VisitStage;
+  label: string;
+  outcome: VisitOutcome | null;
+  /** Only for the patient's own clinicians and the patient: a department can hint at a diagnosis. */
+  referrals: { department: Department; status: ReferralStatus }[] | null;
+  tests: { id: string; testName: string; step: TestStep }[];
+};

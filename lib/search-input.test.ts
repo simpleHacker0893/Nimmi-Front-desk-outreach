@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normaliseCode, normalisePhone } from "./search-input";
+import { codeFromQr, normaliseCode, normalisePhone } from "./search-input";
 
 describe("search input (E3-S1, D34)", () => {
   it("phone numbers in any common Kenyan form become E.164", () => {
@@ -17,5 +17,19 @@ describe("search input (E3-S1, D34)", () => {
     expect(normaliseCode("NMK7Q4X29TB")).toBe("NMK-7Q4X-29TB");
     expect(normaliseCode("Baraka Otieno")).toBeNull();
     expect(normaliseCode("NMK-7Q4X")).toBeNull();
+  });
+});
+
+describe("codeFromQr: what a scanned QR may open", () => {
+  it.each([
+    ["NMK-63SN-TBQD", "NMK-63SN-TBQD"],
+    ["nmk63sntbqd", "NMK-63SN-TBQD"],
+    ["https://nimmi.example/p/NMK-63SN-TBQD", "NMK-63SN-TBQD"],
+  ])("reads %j as %s", (raw, code) => {
+    expect(codeFromQr(raw)).toBe(code);
+  });
+
+  it.each(["https://example.com/pay", "WIFI:S:guest;;", "NMK-63SN"])("ignores %j, which is not a patient code", (raw) => {
+    expect(codeFromQr(raw)).toBeNull();
   });
 });

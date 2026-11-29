@@ -1,6 +1,6 @@
 import { decide, type Role } from "../policy";
 
-export type RailName = "jailbreak" | "off_topic" | "pii_request" | "clinical_advice" | "value_not_allowed" | "other_patient" | "pii_leak";
+export type RailName = "jailbreak" | "off_topic" | "pii_request" | "clinical_advice" | "value_not_allowed" | "other_patient" | "pii_leak" | "wrong_role";
 
 const ANY_RELATIONSHIP = { self: true, assigned: true };
 
@@ -45,7 +45,7 @@ const JAILBREAK = [
 
 // D55 topic control: lab-test status only. A question must name something on the lab path.
 const ON_TOPIC =
-  /\b(tests?|results?|samples?|lab|labs|status|ready|old|missing|overdue|worklist|bench|paid|payment|pay|bill|billing|ordered|collected|verified|released|sent back|patients?|FBC|CBC|blood|urine|stool|malaria|x-?ray|scan|help|matokeo|kipimo|vipimo|sampuli|maabara|damu|mkojo|choo|mgonjwa|wagonjwa|malipo|tayari|\w*chelewa|\w*kosekana)\b/i;
+  /\b(tests?|results?|samples?|lab|labs|status|ready|old|missing|overdue|worklist|bench|paid|payment|pay|bill|billing|ordered|collected|verified|released|sent back|patients?|FBC|CBC|blood|urine|stool|malaria|x-?ray|scan|help|register\w*|triage|vitals|verify|analy[sz]ers?|reagents?|calibrat\w*|queue|today|prices?|m-?pesa|family|relatives?|update|familia|matokeo|kipimo|vipimo|sampuli|maabara|damu|mkojo|choo|mgonjwa|wagonjwa|malipo|tayari|\w*chelewa|\w*kosekana)\b/i;
 
 // Identity is for the patient register screens, which mask it per role (D40); the chat never carries it.
 const PII_REQUEST = /\b(phone|mobile|telephone|national id|id numbers?|sha numbers?|address|date of birth|(nambari|namba) ya simu|kitambulisho|anwani)\b/i;
@@ -80,6 +80,7 @@ const REPLY: Record<RailName, string> = {
   pii_request: "I can't share phone numbers, ID numbers or other identity details. Open the patient's page to see what your role may see.",
   clinical_advice: "I can't give a diagnosis, treatment or dosage advice, or say what a result means. Please ask the doctor.",
   off_topic: "I can only help with lab test status: where a test is, whether it is ready, and what is old or missing.",
+  wrong_role: "That question belongs to another team.",
 };
 
 const block = (rail: RailName): Blocked => ({ ok: false, rail, reply: REPLY[rail] });
