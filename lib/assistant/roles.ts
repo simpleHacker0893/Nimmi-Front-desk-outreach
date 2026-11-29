@@ -16,6 +16,7 @@ const DOMAINS: Domain[] = [
     re: /\b(mark\w* .{0,15}paid|paid by|m-?pesa|invoices?|receipts?|prices?|costs?|how much|charges?|refund\w*|insurance|waive\w*|bills?|billing|pay|paying|payments?|unpaid|not paid|owe\w*|\w*lipa\w*|malipo|bei|gharama)\b/i,
     strong: /\b(invoices?|refund\w*)\b/i,
   },
+  { owner: "pharmacist", re: /\b(dispens\w*|pharmacy|stock)\b/i },
   { owner: "doctor", re: /\b(release\w*|order\w* (a |the |new )?tests?|refer\w*|discharg\w*|admit\w*)\b/i },
   { owner: "nurse", re: /\b(collect\w* (a |the |his |her )?samples?|draw\w* (blood|a sample)|triage|vitals|blood pressure|counsel\w*|first dose)\b/i },
   { owner: "receptionist", re: /\b(register\w*|registration|new patients?|open a visit|check ?in|\w*sajili\w*)\b/i },
@@ -29,10 +30,11 @@ const ACTION = /\b(how (do|can|should|would|to|much)|can i|could i|should i|may 
 const SCOPE: Record<Role, Role[]> = {
   receptionist: ["receptionist"],
   nurse: ["nurse", "receptionist"],
-  doctor: ["doctor"],
+  doctor: ["doctor", "pharmacist"],
   lab_technician: ["lab_technician"],
   accounts_officer: ["accounts_officer"],
-  patient: ["accounts_officer", "doctor"],
+  patient: ["accounts_officer", "doctor", "pharmacist"],
+  pharmacist: ["pharmacist"],
 };
 
 function owners(text: string): Role[] {
@@ -55,6 +57,7 @@ export const TEAM: Record<Role, string> = {
   nurse: "the nursing team",
   receptionist: "the registration desk",
   patient: "the patient",
+  pharmacist: "the pharmacy",
 };
 
 /** What each role's agent can do, used when it redirects a question. */
@@ -65,4 +68,5 @@ export const CAN: Record<Role, string> = {
   lab_technician: "As the lab assistant, I can list the bench queue, results to verify, samples sent back, and open tests by type.",
   accounts_officer: "As the finance assistant, I can list tests waiting for payment and what was paid today.",
   patient: "I can tell you where your tests are and which results are ready.",
+  pharmacist: "As the pharmacy assistant, I can list the prescriptions waiting to be dispensed and what was dispensed today.",
 };

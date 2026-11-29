@@ -27,6 +27,8 @@ export function MedicineList({ prescriptions }: { prescriptions: PrescriptionVie
             <p className="mt-3 text-sm">
               {p.counselledAt ? `A nurse talked you through these and gave the first dose at ${formatTime(p.counselledAt)}.` : "A nurse will talk you through these before you take the first dose."}
             </p>
+            {p.dispensedAt && <p className="mt-1 text-sm font-bold">Collected from pharmacy at {formatTime(p.dispensedAt)}.</p>}
+            {p.notDispensedReason && <p className="mt-1 text-sm">The pharmacy could not give you these ({p.notDispensedReason}). Your doctor will decide what to give instead. You are not charged for them.</p>}
           </li>
         ) : null,
       )}

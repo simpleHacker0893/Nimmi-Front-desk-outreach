@@ -25,8 +25,17 @@ async function run<T>(fn: () => Promise<ActionResult<T>>): Promise<ActionResult<
 const fields = (form: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(form).map(([k, v]) => [k, typeof v === "string" ? v : v === true]));
 
+type VoiceTarget = Parameters<typeof data.logVoiceFill>[0];
+
+// D74: a form the clinician filled by voice is logged once it is submitted and saved.
+async function voiced<T>(input: Record<string, unknown>, result: ActionResult<T>, target: (saved: T) => VoiceTarget | null) {
+  const t = result.ok && (input.voiceFilled === true || input.voiceFilled === "true") ? target(result.data) : null;
+  if (t) await data.logVoiceFill(t);
+  return result;
+}
+
 export async function registerPatient(form: Record<string, unknown>) {
-  return run(() => data.registerPatient(fields(form)));
+  return run(async () => voiced(form, await data.registerPatient(fields(form)), (r) => (r.kind === "created" ? { patientId: r.patientId } : null)));
 }
 
 export async function openVisit(input: { patientId: string; visitType?: string }) {
@@ -36,19 +45,29 @@ export async function openVisit(input: { patientId: string; visitType?: string }
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 
 export async function recordTriage(form: Record<string, unknown>) {
-  return run(() => data.recordTriage({ ...fields(form), visitId: s(form.visitId) }));
+  const visitId = s(form.visitId);
+  return run(async () => voiced(form, await data.recordTriage({ ...fields(form), visitId }), () => ({ visitId })));
 }
 
 export async function assignDoctor(input: { visitId: string; doctorUserId: string }) {
   return run(() => data.assignDoctor({ visitId: s(input.visitId), doctorUserId: s(input.doctorUserId) }));
 }
 
-export async function writeReport(input: { labTestId: string; patientSummary: string; clinicalNote: string }) {
-  return run(() => data.writeReport({ labTestId: s(input.labTestId), patientSummary: s(input.patientSummary), clinicalNote: s(input.clinicalNote) }));
+export async function writeReport(input: { labTestId: string; patientSummary: string; clinicalNote: string; voiceFilled?: boolean }) {
+  const labTestId = s(input.labTestId);
+  return run(async () =>
+    voiced(input, await data.writeReport({ labTestId, patientSummary: s(input.patientSummary), clinicalNote: s(input.clinicalNote) }), () => ({ labTestId })),
+  );
 }
 
-export async function prescribe(input: { visitId: string; lines: unknown }) {
-  return run(() => data.prescribe({ visitId: s(input.visitId), lines: input.lines })); // lines are parsed in lib/care.ts
+export async function prescribe(input: { visitId: string; lines: unknown; voiceFilled?: boolean }) {
+  const visitId = s(input.visitId);
+  return run(async () => voiced(input, await data.prescribe({ visitId, lines: input.lines }), () => ({ visitId }))); // lines are parsed in lib/care.ts
+}
+
+export async function addNursingNote(form: Record<string, unknown>) {
+  const visitId = s(form.visitId);
+  return run(async () => voiced(form, await data.addNursingNote({ ...fields(form), visitId }), () => ({ visitId })));
 }
 
 export async function counsel(input: { prescriptionId: string }) {

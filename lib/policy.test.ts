@@ -192,7 +192,7 @@ describe("homeFor and NAV (02-design §6)", () => {
       { href: "/doctor/sensitive", label: "Sensitive to release", icon: "ShieldAlert" },
       { href: "/doctor/patients", label: "My patients", icon: "Users" },
     ]);
-    expect(hrefs("lab_technician")).toEqual(["/lab", "/lab/verify", "/lab/sent-back", "/lab/by-test"]);
+    expect(hrefs("lab_technician")).toEqual(["/lab", "/lab/verify", "/lab/sent-back", "/lab/by-test", "/roster"]);
     expect(hrefs("accounts_officer").slice(0, 2)).toEqual(["/accounts", "/accounts/paid-today"]);
     expect(NAV.patient.map((n) => n.label)).toEqual(["My tests", "Results ready", "My details", "My medicines", "My record"]);
     expect(NAV.patient[1]).toEqual({ href: "/patient/ready", label: "Results ready", icon: "CircleCheck" });

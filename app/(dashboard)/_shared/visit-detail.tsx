@@ -1,16 +1,17 @@
+import { connection } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { DEPARTMENT_LABEL, takeLine, TRIAGE_LABEL } from "@/components/care-view";
-import { formatKes, formatTime } from "@/components/format";
+import { formatDateTime, formatKes, formatTime } from "@/components/format";
 import { JourneyStepper } from "@/components/journey-stepper";
 import { orForbidden } from "@/components/or-forbidden";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { StatusBadge } from "@/components/status-badge";
-import { journeyLabel } from "@/lib/care";
+import { journeyLabel, SHIFT_LABEL } from "@/lib/care";
 import type { VisitDetail } from "@/lib/contract";
-import { getVisit, getVisitJourney, listTestTypes } from "@/lib/test-data";
+import { getVisit, getVisitJourney, listNursingNotes, listTestTypes } from "@/lib/test-data";
 import { CheckoutDialog } from "./checkout-dialog";
 import { TriageBadge } from "./visits-page";
-import { CounselButton, PrescribeForm, ReferForm, ReferralButtons, ReportForm } from "./visit-forms";
+import { CounselButton, PrescribeForm, ReferForm, ReferralButtons, ReportForm, ShiftNoteForm } from "./visit-forms";
 
 const CARD = "rounded-lg border border-line bg-raised p-5";
 const REPORTABLE = new Set(["verified", "released_to_doctor", "released_to_patient"]);
@@ -47,7 +48,45 @@ function Triage({ t }: { t: NonNullable<VisitDetail["triage"]> }) {
   );
 }
 
+/** D73: the nurses' notes on this visit, newest first. Only the assigned nurse adds one; the doctor reads. */
+async function ShiftNotes({ visitId }: { visitId: string }) {
+  const { notes, canWrite } = await orForbidden(listNursingNotes(visitId));
+  return (
+    <Section title="Shift notes">
+      {canWrite && (
+        <details className="mb-4" open={notes.length === 0}>
+          <summary className="flex min-h-11 cursor-pointer items-center font-bold">Add note</summary>
+          <div className="mt-3">
+            <ShiftNoteForm visitId={visitId} />
+          </div>
+        </details>
+      )}
+      {notes.length === 0 && <p className="text-muted">No shift notes on this visit yet.</p>}
+      <ol className="space-y-3">
+        {notes.map((n) => {
+          const vitals = [
+            n.temperatureC != null && `${n.temperatureC} °C`,
+            n.systolic != null && n.diastolic != null && `BP ${n.systolic}/${n.diastolic}`,
+            n.pulse != null && `pulse ${n.pulse}`,
+            n.spo2 != null && `SpO₂ ${n.spo2}%`,
+          ].filter(Boolean);
+          return (
+            <li key={n.id} className="border-l-4 border-line-strong pl-3">
+              <p className="text-sm text-muted">
+                <b className="text-ink">{SHIFT_LABEL[n.shift]}</b> · <span className="tabular-nums">{formatDateTime(n.createdAt)}</span> · {n.nurseName}
+              </p>
+              <p className="mt-1 whitespace-pre-line">{n.note}</p>
+              {vitals.length > 0 && <p className="mt-1 text-sm tabular-nums">{vitals.join(" · ")}</p>}
+            </li>
+          );
+        })}
+      </ol>
+    </Section>
+  );
+}
+
 async function VisitContent({ visitId, role }: { visitId: Promise<string>; role: "doctor" | "nurse" }) {
+  await connection(); // getVisit and the notes reach the database before any request-time API
   const v = await orForbidden(getVisit(await visitId));
   const [journey, testTypes] = await Promise.all([
     orForbidden(getVisitJourney(v.patient.id)),
@@ -78,6 +117,8 @@ async function VisitContent({ visitId, role }: { visitId: Promise<string>; role:
       </header>
 
       <Section title="Triage">{v.triage ? <Triage t={v.triage} /> : <p className="text-muted">Not triaged yet.</p>}</Section>
+
+      <ShiftNotes visitId={v.visitId} />
 
       <Section title="Lab tests">
         {v.tests.length === 0 && <p className="text-muted">No lab tests on this visit.</p>}
@@ -137,6 +178,8 @@ async function VisitContent({ visitId, role }: { visitId: Promise<string>; role:
                 ) : (
                   <p className="text-sm text-muted">Not yet counselled</p>
                 )}
+                {p.dispensedAt && <p className="text-sm text-muted tabular-nums">Dispensed by the pharmacy at {formatTime(p.dispensedAt)}</p>}
+                {p.notDispensedReason && <p className="text-sm font-bold text-sentback">Pharmacy could not dispense: {p.notDispensedReason}. Prescribe an alternative if needed.</p>}
               </li>
             ) : null,
           )}

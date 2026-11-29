@@ -125,3 +125,9 @@ dialog::backdrop { background: rgb(9 42 184 / 0.35); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* D74: a field Nimmi filled by voice, until the clinician edits it. Yellow is a fill with an ink edge (D52). */
+[data-voice-filled] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--brand-gold);
+}

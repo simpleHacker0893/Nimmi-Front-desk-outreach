@@ -18,6 +18,12 @@ export function formatTime(at: Date | string): string {
   return time.format(typeof at === "string" ? new Date(at) : at);
 }
 
+const dateTime = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Africa/Nairobi" });
+
+export function formatDateTime(at: string): string {
+  return dateTime.format(new Date(at));
+}
+
 export function formatKes(amount: number): string {
   return `KES ${amount.toLocaleString("en-KE")}`;
 }

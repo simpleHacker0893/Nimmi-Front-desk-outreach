@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, ClipboardPen, Pill, Plus, Send, Trash2 } from "lucide-react";
+import { Check, ClipboardPen, NotebookPen, Pill, Plus, Send, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import { counsel, prescribe, refer, updateReferral, writeReport } from "@/app/care-actions";
+import { addNursingNote, counsel, prescribe, refer, updateReferral, writeReport } from "@/app/care-actions";
 import { Button } from "@/components/button";
 import { DEPARTMENT_LABEL } from "@/components/care-view";
+import { DictateButton } from "@/components/dictate-button";
 import { useToast } from "@/components/toast";
 import type { ActionResult } from "@/lib/contract";
-import { DEPARTMENTS, FORMULARY, type Department, type ReferralStatus } from "@/lib/care";
+import { DEPARTMENTS, FORMULARY, SHIFT_LABEL, SHIFTS, shiftAt, type Department, type ReferralStatus } from "@/lib/care";
 
 const FIELD = "min-h-11 rounded-md border border-line-strong bg-raised px-3 font-normal";
 
@@ -54,19 +55,27 @@ export function ReferralButtons({ referralId, status, department }: { referralId
 
 export function ReportForm({ labTestId, testName }: { labTestId: string; testName: string }) {
   const { pending, run, errorLine } = useRun();
+  const [report, setReport] = useState({ patientSummary: "", clinicalNote: "" });
+  const [voiced, setVoiced] = useState(false);
+  const set = (key: keyof typeof report) => (e: { target: { value: string } }) => setReport((r) => ({ ...r, [key]: e.target.value }));
   return (
-    <form
-      action={(f) => run(() => writeReport({ labTestId, patientSummary: String(f.get("patientSummary")), clinicalNote: String(f.get("clinicalNote")) }), `Report saved for ${testName}.`)}
-      className="mt-4 grid gap-3 rounded-md border border-line p-4"
-    >
+    <form action={() => run(() => writeReport({ labTestId, ...report, voiceFilled: voiced }), `Report saved for ${testName}.`)} className="mt-4 grid gap-3 rounded-md border border-line p-4">
       <h4 className="font-bold">Write report</h4>
+      <DictateButton
+        kind="doctor_report"
+        label="Dictate the report"
+        onFill={(f) => {
+          setReport((r) => ({ ...r, ...f.fields }));
+          setVoiced(true);
+        }}
+      />
       <label className="grid gap-1 font-bold">
         For the patient, in plain language
-        <textarea name="patientSummary" required maxLength={600} rows={3} className={`${FIELD} py-2`} />
+        <textarea name="patientSummary" required maxLength={600} rows={3} value={report.patientSummary} onChange={set("patientSummary")} className={`${FIELD} py-2`} />
       </label>
       <label className="grid gap-1 font-bold">
         Clinical note (clinicians only)
-        <textarea name="clinicalNote" required maxLength={2000} rows={3} className={`${FIELD} py-2`} />
+        <textarea name="clinicalNote" required maxLength={2000} rows={3} value={report.clinicalNote} onChange={set("clinicalNote")} className={`${FIELD} py-2`} />
       </label>
       {errorLine}
       <Button type="submit" icon={ClipboardPen} pending={pending} className="justify-self-start">Save report</Button>
@@ -80,19 +89,28 @@ const EMPTY: Line = { drug: "", dose: "", frequency: "", duration: "", instructi
 export function PrescribeForm({ visitId }: { visitId: string }) {
   const { pending, run, errorLine } = useRun();
   const [lines, setLines] = useState<Line[]>([EMPTY]);
+  const [voiced, setVoiced] = useState(false);
   const edit = (i: number, key: keyof Line, value: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [key]: value } : l)));
   const submit = () => {
     const payload = lines.map((l) => ({ ...l, strength: FORMULARY.find((d) => d.drug === l.drug)?.strength ?? "" }));
-    run(() => prescribe({ visitId, lines: payload }), "Prescription saved. The patient is referred to pharmacy.", () => setLines([EMPTY]));
+    run(() => prescribe({ visitId, lines: payload, voiceFilled: voiced }), "Prescription saved. The patient is referred to pharmacy.", () => setLines([EMPTY]));
   };
   return (
     <form action={submit} className="grid gap-4">
+      <DictateButton
+        kind="prescription"
+        label="Dictate medicines"
+        onFill={(f) => {
+          if (f.lines.length) setLines(f.lines);
+          setVoiced(true);
+        }}
+      />
       {lines.map((l, i) => (
         <fieldset key={i} className="grid gap-3 rounded-md border border-line p-4 sm:grid-cols-2">
           <legend className="px-1 font-bold">Medicine {i + 1}</legend>
           <label className="grid gap-1 sm:col-span-2">
             Drug
-            <select required value={l.drug} onChange={(e) => edit(i, "drug", e.target.value)} className={FIELD}>
+            <select required name={`${i}.drug`} value={l.drug} onChange={(e) => edit(i, "drug", e.target.value)} className={FIELD}>
               <option value="" disabled>Choose from the formulary</option>
               {FORMULARY.map((d) => (
                 <option key={d.drug} value={d.drug}>{d.drug} {d.strength}</option>
@@ -101,19 +119,19 @@ export function PrescribeForm({ visitId }: { visitId: string }) {
           </label>
           <label className="grid gap-1">
             Dose
-            <input required value={l.dose} onChange={(e) => edit(i, "dose", e.target.value)} placeholder="1 tablet" className={FIELD} />
+            <input required name={`${i}.dose`} value={l.dose} onChange={(e) => edit(i, "dose", e.target.value)} placeholder="1 tablet" className={FIELD} />
           </label>
           <label className="grid gap-1">
             How often
-            <input required value={l.frequency} onChange={(e) => edit(i, "frequency", e.target.value)} placeholder="3 times a day" className={FIELD} />
+            <input required name={`${i}.frequency`} value={l.frequency} onChange={(e) => edit(i, "frequency", e.target.value)} placeholder="3 times a day" className={FIELD} />
           </label>
           <label className="grid gap-1">
             For how long
-            <input required value={l.duration} onChange={(e) => edit(i, "duration", e.target.value)} placeholder="5 days" className={FIELD} />
+            <input required name={`${i}.duration`} value={l.duration} onChange={(e) => edit(i, "duration", e.target.value)} placeholder="5 days" className={FIELD} />
           </label>
           <label className="grid gap-1">
             Instructions for the patient
-            <input required value={l.instructions} onChange={(e) => edit(i, "instructions", e.target.value)} placeholder="Take after food." className={FIELD} />
+            <input required name={`${i}.instructions`} value={l.instructions} onChange={(e) => edit(i, "instructions", e.target.value)} placeholder="Take after food." className={FIELD} />
           </label>
           {lines.length > 1 && (
             <Button variant="ghost" icon={Trash2} className="justify-self-start" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
@@ -174,6 +192,62 @@ export function ReferForm({ visitId, testTypes }: { visitId: string; testTypes: 
       </label>
       {errorLine}
       <Button type="submit" icon={Send} pending={pending} className="justify-self-start">Refer</Button>
+    </form>
+  );
+}
+
+const NOTE_VITALS = [
+  { name: "temperatureC", label: "Temperature (°C)", step: "0.1" },
+  { name: "systolic", label: "BP systolic (mmHg)", step: "1" },
+  { name: "diastolic", label: "BP diastolic (mmHg)", step: "1" },
+  { name: "pulse", label: "Pulse", step: "1" },
+  { name: "spo2", label: "SpO₂ (%)", step: "1" },
+] as const;
+
+/** The assigned nurse's note on the patient's state this shift (D73). Notes are append-only. */
+export function ShiftNoteForm({ visitId }: { visitId: string }) {
+  const { pending, run, errorLine } = useRun();
+  const fresh = () => ({ note: "", shift: shiftAt(new Date()) as string });
+  const [values, setValues] = useState<Record<string, string>>(fresh);
+  const [voiced, setVoiced] = useState(false);
+  const set = (name: string) => (e: { target: { value: string } }) => setValues((v) => ({ ...v, [name]: e.target.value }));
+  const reset = () => {
+    setValues(fresh());
+    setVoiced(false);
+  };
+  return (
+    <form action={() => run(() => addNursingNote({ ...values, visitId, voiceFilled: voiced }), "Shift note saved.", reset)} className="grid gap-4">
+      <DictateButton
+        kind="nursing_note"
+        label="Dictate the note"
+        onFill={(f) => {
+          setValues((v) => ({ ...v, ...f.fields }));
+          setVoiced(true);
+        }}
+      />
+      <label className="grid gap-1 font-bold sm:max-w-xs">
+        Shift
+        <select name="shift" value={values.shift} onChange={set("shift")} className={FIELD}>
+          {SHIFTS.map((s) => (
+            <option key={s} value={s}>{SHIFT_LABEL[s]}</option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1 font-bold">
+        How is the patient?
+        <textarea name="note" required maxLength={1000} rows={3} value={values.note} onChange={set("note")} className={`${FIELD} py-2`} />
+      </label>
+      <fieldset className="grid gap-3 sm:grid-cols-3">
+        <legend className="mb-2 font-bold">Vitals (optional)</legend>
+        {NOTE_VITALS.map((v) => (
+          <label key={v.name} className="grid gap-1">
+            {v.label}
+            <input name={v.name} type="number" inputMode="decimal" step={v.step} value={values[v.name] ?? ""} onChange={set(v.name)} className={FIELD} />
+          </label>
+        ))}
+      </fieldset>
+      {errorLine}
+      <Button type="submit" icon={NotebookPen} pending={pending} className="justify-self-start">Save note</Button>
     </form>
   );
 }

@@ -7,4 +7,5 @@ export const ROLE_LABEL: Record<Role, string> = {
   doctor: "Doctor",
   lab_technician: "Lab",
   accounts_officer: "Accounts",
+  pharmacist: "Pharmacy",
 };

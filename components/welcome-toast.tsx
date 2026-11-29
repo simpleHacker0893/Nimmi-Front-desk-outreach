@@ -9,6 +9,7 @@ const ROLE_NAME: Record<Role, string> = {
   doctor: "Doctor",
   lab_technician: "Lab technician",
   accounts_officer: "Accounts officer",
+  pharmacist: "Pharmacist",
   patient: "Patient",
 };
 

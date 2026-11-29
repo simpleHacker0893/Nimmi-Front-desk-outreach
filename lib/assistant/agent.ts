@@ -127,6 +127,18 @@ async function gather(role: Role, question: string): Promise<Gathered> {
       const head = tab === "paid_today" ? `Paid today: KES ${total}.` : `Waiting for payment: KES ${total}.`;
       return facts(rows.length ? `${head}\n${list(rows, "Tests", priced)}` : "", tab === "paid_today" ? "Nothing has been paid today yet." : "No tests are waiting for payment.");
     }
+    case "pharmacist": {
+      // Loaded here only, so the other roles' agents never pull in the pharmacy reads.
+      const { getPharmacyQueue } = await import("../pharmacy");
+      const tab = has(/\b(dispensed|today|leo)\b/i, q) ? "dispensed_today" : "queue";
+      const rows = (await getPharmacyQueue(tab)).filter((r) => !who || matches(r.patient.name, who));
+      const text = rows
+        .slice(0, MAX_LINES)
+        // Counts, not drug names: the output rail treats any drug or strength as clinical advice (D55).
+        .map((r) => `${r.patient.name} (${r.patient.patientCode}): ${r.prescriptions.reduce((n, p) => n + p.lines.length, 0)} items. ${r.status === "pending" ? "Waiting" : r.status === "seen" ? "Being prepared" : "Done"}.`)
+        .join("\n");
+      return facts(text, tab === "queue" ? "No prescriptions are waiting for the pharmacy." : "Nothing has been dispensed today yet.");
+    }
   }
 }
 

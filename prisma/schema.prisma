@@ -36,6 +36,7 @@ enum Role {
   doctor
   lab_technician
   accounts_officer
+  pharmacist
 }
 
 /// Test step (CONTEXT.md). sent_back is a resting step (D38).
@@ -79,6 +80,19 @@ enum AccessAction {
   checkout
   grant_access
   revoke_access
+  view_nursing_notes
+  write_nursing_note
+  voice_fill
+  view_prescription
+  dispense
+  edit_roster
+}
+
+/// A nurse's shift in EAT (D73): morning 07–14, afternoon 14–21, night 21–07.
+enum Shift {
+  morning
+  afternoon
+  night
 }
 
 /// Triage category (CONTEXT.md). Nimmi suggests; the nurse decides.
@@ -166,6 +180,7 @@ model Visit {
   triage              Triage?
   referrals           Referral[]
   prescriptions       Prescription[]
+  nursingNotes        NursingNote[]
 
   @@index([patientId, startedAt])
 }
@@ -277,6 +292,10 @@ model Prescription {
   priceKes           Int // sum of the lines; accounts see this, never the drugs
   counselledAt       DateTime? // nurse: counselled / first dose given
   counselledByUserId String?
+  dispensedAt        DateTime? // pharmacy handed the medicines over (D76)
+  dispensedByUserId  String?
+  notDispensedAt     DateTime? // pharmacy could not dispense: back to the doctor with the reason
+  notDispensedReason String?
   createdAt          DateTime         @default(now())
   lines              MedicationLine[]
 
@@ -294,6 +313,25 @@ model MedicationLine {
   duration       String
   instructions   String // plain English for the patient
   priceKes       Int
+}
+
+/// Shift note (CONTEXT.md, D73): the nurse's note on the patient's state, per shift. Append-only like
+/// TestEvent (DB trigger in the nursing_notes migration). FHIR Observation (vitals) + Communication.
+model NursingNote {
+  id           String   @id @default(cuid())
+  visitId      String
+  visit        Visit    @relation(fields: [visitId], references: [id])
+  nurseUserId  String // Clerk userId
+  shift        Shift
+  note         String // clinical: never shown to reception, accounts, the lab or the patient
+  temperatureC Decimal?
+  systolic     Int?
+  diastolic    Int?
+  pulse        Int?
+  spo2         Int?
+  createdAt    DateTime @default(now())
+
+  @@index([visitId, createdAt])
 }
 
 /// Step history. Append-only (DB trigger in the init migration). FHIR Provenance / Task history.
@@ -370,4 +408,18 @@ model AccessGrant {
 
   @@index([staffUserId, patientId])
   @@index([patientId])
+}
+
+/// Duty roster (CONTEXT.md, D75): who works which shift on which EAT day. Staff names and roles only,
+/// never patient data. `date` is the EAT calendar day; a night shift belongs to the day it starts.
+model DutyShift {
+  id          String   @id @default(cuid())
+  staffUserId String // Clerk userId
+  role        Role // never patient
+  date        DateTime @db.Date
+  shift       Shift
+  createdAt   DateTime @default(now())
+
+  @@unique([staffUserId, date, shift])
+  @@index([date, shift])
 }

@@ -43,6 +43,12 @@ const FAQ: Record<Role, Faq[]> = {
     help("Why can't I see results?", "Finance sees prices and payment status only, never results. That protects patient privacy."),
     help("Where do I see today's payments?", "Open Paid today. It lists every test marked paid today and how it was paid."),
   ],
+  pharmacist: [
+    help("How do I dispense from the pharmacy queue?", "Open Pharmacy queue and choose Start when you begin preparing it. Check the patient's name, patient code and age with them, hand the items over, then choose Dispensed. The patient sees when they collected it."),
+    help("What do I do when something is out of stock?", "Choose Can't dispense and give the reason, for example out of stock. It goes back to the doctor, who decides what to give instead, and the patient is not charged for it."),
+    help("Why can't I see the patient's results?", "The pharmacy sees only what it is sent to hand over: the items, the patient's name, code, age and sex, and the doctor who sent it. Results, the doctor's notes and nursing notes stay with the care team."),
+    help("Where do I see what was handed over today?", "Open Dispensed today. It lists everything handed over today, and anything sent back to the doctor."),
+  ],
   patient: [
     ask("Where are my tests?"),
     ask("Is my result ready?"),

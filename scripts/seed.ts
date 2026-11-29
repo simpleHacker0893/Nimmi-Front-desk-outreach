@@ -24,7 +24,7 @@ import type {
   TriageCategory,
   VisitType,
 } from "../lib/generated/prisma/enums";
-import { FORMULARY, suggestTriage, visitBill, visitStage, type VisitOutcome } from "../lib/care";
+import { FORMULARY, shiftAt, suggestTriage, visitBill, visitStage, type Shift, type VisitOutcome } from "../lib/care";
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness
@@ -522,8 +522,8 @@ function main_build() {
   const patients = buildPatients();
   // The demo doctor and nurse each carry a realistic list (~20 patients); the rest go to synthetic
   // clinicians who have no Clerk account (the app shows them as "Doctor").
-  const otherDoctors = ["user_seed_doctor_2", "user_seed_doctor_3", "user_seed_doctor_4"];
-  const nurses = [pick(staff.nurse, 0, "nurse"), "user_seed_nurse_2", "user_seed_nurse_3"];
+  const otherDoctors = [staff.doctor[1] ?? "user_seed_doctor_2", "user_seed_doctor_3", "user_seed_doctor_4"];
+  const nurses = [pick(staff.nurse, 0, "nurse"), staff.nurse[1] ?? "user_seed_nurse_2", "user_seed_nurse_3"];
   let nurseTurn = 0;
   const visits: VisitRow[] = patients.map((p, i) => {
     const def = PATIENTS[i];
@@ -759,7 +759,10 @@ const DONE_STEPS = new Set<TestStep>(["released_to_doctor", "released_to_patient
 const RELEASED = new Set<TestStep>(["released_to_doctor", "released_to_patient"]);
 
 type Referral = { id: string; visitId: string; department: Department; note: string | null; status: ReferralStatus; referredByUserId: string; updatedByUserId: string | null; createdAt: Date; updatedAt: Date };
-type Rx = { id: string; visitId: string; prescribedByUserId: string; priceKes: number; counselledAt: Date | null; counselledByUserId: string | null; createdAt: Date };
+type Rx = {
+  id: string; visitId: string; prescribedByUserId: string; priceKes: number; counselledAt: Date | null; counselledByUserId: string | null; createdAt: Date;
+  dispensedAt?: Date | null; dispensedByUserId?: string | null; notDispensedAt?: Date | null; notDispensedReason?: string | null;
+};
 
 function buildCare(patients: ReturnType<typeof buildPatients>, visits: VisitRow[], labTests: LabRow[], events: EventRow[], nurses: string[]) {
   const latest = NOW.getTime() - MIN;
@@ -774,6 +777,8 @@ function buildCare(patients: ReturnType<typeof buildPatients>, visits: VisitRow[
   const reports: { id: string; labTestId: string; patientSummary: string; clinicalNote: string; doctorUserId: string; createdAt: Date }[] = [];
   const prescriptions: Rx[] = [];
   const lines: Record<string, unknown>[] = [];
+  const pharmacist = pick(staff.pharmacist, 0, "pharmacist");
+  let pharmTurn = 0;
   let overrides = 0, extra = 0, rxTurn = 0, ended = 0, doneOpen = 0, triageTurn = 0;
 
   for (const v of visits) {
@@ -850,8 +855,17 @@ function buildCare(patients: ReturnType<typeof buildPatients>, visits: VisitRow[
       const counselledAt = counselled ? later(createdAt, 5, 15) : null;
       prescriptions.push({ id, visitId: v.id, prescribedByUserId: v.doctor, priceKes: chosen.reduce((n, f) => n + f.priceKes, 0), counselledAt, counselledByUserId: counselled ? v.nurse : null, createdAt });
       const labDone = visitReferrals.every((r) => r.department !== "lab" || r.status === "done");
-      const status: ReferralStatus = v.endedAt || def.stage || labDone ? "done" : rxTurn % 2 ? "pending" : "seen";
+      // Open visits spread across the pharmacy queue (D76); fixtures keep the stage their test expects.
+      const status: ReferralStatus = v.endedAt || def.stage ? "done" : (["pending", "seen", "done", "pending", "done"] as const)[pharmTurn++ % 5];
       refer("pharmacy", REFERRAL_NOTES.pharmacy, status, createdAt, later(createdAt, 5, 20));
+      const ref = visitReferrals.at(-1)!;
+      const rx = prescriptions.at(-1)!;
+      if (status !== "pending") ref.updatedByUserId = pharmacist;
+      if (status === "done") {
+        rx.dispensedByUserId = pharmacist;
+        if (!v.endedAt && !def.stage && pharmTurn % 3 === 0) Object.assign(rx, { notDispensedAt: ref.updatedAt, notDispensedReason: "Out of stock at the pharmacy" });
+        else rx.dispensedAt = ref.updatedAt;
+      }
     }
     referrals.push(...visitReferrals);
 
@@ -925,6 +939,50 @@ function flagOf(lt: { currentStep: TestStep; stepEnteredAt: Date; createdAt: Dat
   return "ok";
 }
 
+// Shift notes (D73) on two of every three triaged open visits, so My patients shows some notes due.
+const NOTES = [
+  "Settled. Eating and drinking well.",
+  "Mild headache, given water and rest. Will review in an hour.",
+  "Afebrile now. Walking without help.",
+  "Slept poorly, pain 4 out of 10. Told the doctor.",
+  "Anxious about the results; explained the wait.",
+];
+function buildNursingNotes(visits: { id: string; endedAt: Date | null; nurse?: string | null }[], triages: { visitId: string; at: Date }[]) {
+  return visits
+    .filter((v) => !v.endedAt && v.nurse)
+    .flatMap((v, i) => {
+      const triage = triages.find((t) => t.visitId === v.id);
+      if (!triage || i % 3 === 2) return [];
+      const createdAt = new Date(Math.min(NOW.getTime() - 2 * MIN, triage.at.getTime() + (5 + (i % 4) * 10) * MIN));
+      return [{
+        id: newId("note"), visitId: v.id, nurseUserId: v.nurse!, shift: shiftAt(createdAt), note: NOTES[i % NOTES.length], createdAt,
+        temperatureC: i % 2 ? +(36.6 + (i % 5) / 10).toFixed(1) : null, pulse: i % 2 ? 72 + (i % 9) : null, spo2: i % 2 ? 96 + (i % 3) : null,
+      }];
+    });
+}
+
+// Duty roster (D75): yesterday through the next 7 days. Every shift has a nurse and a doctor; the demo
+// nurse (Njeri, in charge) and Dr Kamau work days, the second nurse and doctor cover afternoons and nights,
+// and the single-person roles work the day shifts so every demo account is on duty in the daytime.
+function buildRoster() {
+  const [njeri, akinyi] = staff.nurse;
+  const [kamau, halima] = staff.doctor;
+  const today = new Date(NOW.getTime() + 3 * 60 * MIN).toISOString().slice(0, 10); // the EAT calendar day
+  const rows: { staffUserId: string; role: Role; date: Date; shift: Shift }[] = [];
+  for (let d = -1; d <= 7; d++) {
+    const date = new Date(new Date(`${today}T00:00:00Z`).getTime() + d * 1440 * MIN);
+    const on = (role: Role, ids: (string | undefined)[], shifts: Shift[]) =>
+      ids.filter((id): id is string => Boolean(id)).forEach((staffUserId) => shifts.forEach((shift) => rows.push({ staffUserId, role, date, shift })));
+    const dayOff = (d + 7) % 7 === 5; // one weekday off for the day team; the second nurse and doctor cover it
+    on("nurse", [njeri], dayOff ? [] : ["morning", "afternoon"]);
+    on("doctor", [kamau], dayOff ? [] : ["morning", "afternoon"]);
+    on("nurse", [akinyi], dayOff ? ["morning", "afternoon", "night"] : ["afternoon", "night"]);
+    on("doctor", [halima], dayOff ? ["morning", "afternoon", "night"] : ["afternoon", "night"]);
+    for (const role of ["pharmacist", "lab_technician", "receptionist", "accounts_officer"] as const) on(role, staff[role], ["morning", "afternoon"]);
+  }
+  return rows;
+}
+
 // ---------------------------------------------------------------------------
 async function main() {
   const url = process.env.DATABASE_URL ?? process.env.DATABASE_URL_UNPOOLED;
@@ -936,10 +994,11 @@ async function main() {
   if (placeholders.length) console.warn(`seed-staff.json: ${placeholders.length} placeholder id(s) still in place (${[...new Set(placeholders)].join(", ")}); seeding anyway.`);
 
   const { patients, visits, labTests, events, assignments, triages, referrals, reports, prescriptions, lines, grants, accessLogs, overrides } = main_build();
+  const nursingNotes = buildNursingNotes(visits, triages as { visitId: string; at: Date }[]);
 
   await prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(
-      `TRUNCATE "AccessLog", "AccessGrant", "ResultCode", "MedicationLine", "Prescription", "DoctorReport", "Referral", "Triage", "TestEvent", "LabTest", "StaffAssignment", "Visit", "TestType", "Patient" CASCADE`);
+      `TRUNCATE "DutyShift", "NursingNote", "AccessLog", "AccessGrant", "ResultCode", "MedicationLine", "Prescription", "DoctorReport", "Referral", "Triage", "TestEvent", "LabTest", "StaffAssignment", "Visit", "TestType", "Patient" CASCADE`);
     const types = await tx.testType.createManyAndReturn({ data: TEST_TYPES, select: { id: true, canonicalName: true } });
     const typeId = new Map(types.map((t) => [t.canonicalName, t.id]));
     await tx.patient.createMany({ data: patients });
@@ -953,6 +1012,8 @@ async function main() {
     await tx.prescription.createMany({ data: prescriptions });
     await tx.medicationLine.createMany({ data: lines as never });
     await tx.accessGrant.createMany({ data: grants });
+    await tx.nursingNote.createMany({ data: nursingNotes });
+    await tx.dutyShift.createMany({ data: buildRoster() });
     // The app writes AccessLog only through lib/access.ts; the seed adds a short history so "who viewed my record" has rows.
     await tx.accessLog.createMany({ data: accessLogs });
   }, { timeout: 180_000, maxWait: 30_000 });
@@ -966,6 +1027,7 @@ async function main() {
     StaffAssignment: await prisma.staffAssignment.count(), LabTest: rows.length, TestEvent: await prisma.testEvent.count(),
     Triage: await prisma.triage.count(), Referral: await prisma.referral.count(), DoctorReport: await prisma.doctorReport.count(),
     Prescription: await prisma.prescription.count(), MedicationLine: await prisma.medicationLine.count(), AccessGrant: await prisma.accessGrant.count(), AccessLog: await prisma.accessLog.count(),
+    NursingNote: await prisma.nursingNote.count(), DutyShift: await prisma.dutyShift.count(),
   };
   console.log("\nRows:", counts);
 

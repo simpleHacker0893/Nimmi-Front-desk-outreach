@@ -9,7 +9,12 @@ import {
   parseLines,
   parseRegistration,
   parseReport,
+  leastBusy,
+  dutyPool,
+  dutySlot,
   parseTriage,
+  parseNursingNote,
+  shiftStart,
   prescriptionFor,
   reportFor,
   suggestTriage,
@@ -37,6 +42,8 @@ import type {
   VisitJourney,
   VisitRow,
   VisitToClear,
+  ShiftNoteView,
+  MyOpenVisit,
   WorklistRow,
 } from "./contract";
 import { db } from "./db";
@@ -903,23 +910,53 @@ export async function registerPatient(input: Record<string, unknown>): Promise<A
     select: { id: true, patientCode: true, visits: { select: { id: true } } },
   });
   await recordAccess(viewer, { patientId: created.id, action: "register_patient", outcome: "allowed" });
+  await ensureCareTeam(created.visits[0].id);
   return { ok: true, data: { kind: "created", patientId: created.id, visitId: created.visits[0].id, patientCode: created.patientCode } };
+}
+
+/** The duty roster around now (yesterday's night shift runs into today), as RosterEntry rows. */
+export async function rosterAround(now: Date) {
+  const day = new Date(`${dutySlot(now).date}T00:00:00Z`);
+  const rows = await db.dutyShift.findMany({ where: { date: { gte: new Date(day.getTime() - DAY), lte: day } }, orderBy: { createdAt: "asc" } });
+  return rows.map((r) => ({ staffUserId: r.staffUserId, role: r.role, date: r.date.toISOString().slice(0, 10), shift: r.shift }));
+}
+
+/**
+ * D72 + D75: every open visit has a nurse and a doctor. Whichever is missing goes to the staff member of
+ * that role on duty this shift with the fewest open visits; with nobody of that role rostered, to anyone of that role.
+ */
+async function ensureCareTeam(visitId: string): Promise<void> {
+  const now = new Date();
+  const [staff, roster] = await Promise.all([staffDirectory().then((m) => [...m.values()]), rosterAround(now)]);
+  const current = await db.staffAssignment.findMany({ where: { visitId, endedAt: null }, select: { role: true } });
+  for (const role of ["nurse", "doctor"] as const) {
+    if (current.some((a) => a.role === role)) continue;
+    const open = await db.staffAssignment.findMany({ where: { role, endedAt: null, visit: { endedAt: null } }, select: { staffUserId: true } });
+    const load = new Map<string, number>();
+    for (const a of open) load.set(a.staffUserId, (load.get(a.staffUserId) ?? 0) + 1);
+    const pool = dutyPool(role, roster, staff.filter((s) => s.role === role).map((s) => s.userId), now);
+    if (pool.fallback) console.warn(`No ${role} on the duty roster for ${dutySlot(now).shift} ${dutySlot(now).date}; assigning from every ${role}.`); // no patient data
+    const pick = leastBusy(pool.ids, load);
+    if (pick) await db.staffAssignment.create({ data: { visitId, staffUserId: pick, role } });
+  }
 }
 
 /** For a returning patient: their open visit, or a new one. */
 export async function openVisit(input: { patientId: string; visitType?: string }): Promise<ActionResult<{ visitId: string }>> {
   const { viewer } = await requirePatient(input.patientId, "register");
   const open = await db.visit.findFirst({ where: { patientId: input.patientId, endedAt: null }, select: { id: true } });
-  if (open) return { ok: true, data: { visitId: open.id } };
-  const visit = await db.visit.create({
-    data: { patientId: input.patientId, type: visitType(input.visitType), startedAt: new Date(), registeredByUserId: viewer.userId },
-    select: { id: true },
-  });
+  const visit =
+    open ??
+    (await db.visit.create({
+      data: { patientId: input.patientId, type: visitType(input.visitType), startedAt: new Date(), registeredByUserId: viewer.userId },
+      select: { id: true },
+    }));
+  await ensureCareTeam(visit.id);
   return { ok: true, data: { visitId: visit.id } };
 }
 
 /** Staff names and roles from Clerk (role from publicMetadata, D31). Not patient data. */
-async function staffDirectory(): Promise<Map<string, StaffMember>> {
+export async function staffDirectory(): Promise<Map<string, StaffMember>> {
   const staff = new Map<string, StaffMember>();
   try {
     const client = await clerkClient();
@@ -966,6 +1003,7 @@ const TRIAGE_RANK = { emergency: 0, priority: 1, queue: 2 } as const;
 
 function toVisitRow(v: VisitResult, viewer: Viewer, rel: Relationship, staff: Map<string, StaffMember>, now: Date): VisitRow {
   const doctor = v.assignments.find((a) => a.role === "doctor");
+  const nurse = v.assignments.find((a) => a.role === "nurse");
   return {
     visitId: v.id,
     patient: toIdentity(v.patient, viewer.role, rel, "list", now),
@@ -981,6 +1019,7 @@ function toVisitRow(v: VisitResult, viewer: Viewer, rel: Relationship, staff: Ma
     }),
     triageCategory: v.triage?.category ?? null,
     doctorName: doctor ? (staff.get(doctor.staffUserId)?.name ?? "Doctor") : null,
+    nurseName: nurse ? (staff.get(nurse.staffUserId)?.name ?? "Nurse") : null,
     billStatus: v.billStatus,
     outcome: v.outcome,
     endedAt: v.endedAt?.toISOString() ?? null,
@@ -1049,7 +1088,7 @@ export async function getVisit(visitId: string): Promise<VisitDetail> {
         ...VISIT_SELECT,
         triage: true,
         referrals: { select: { id: true, department: true, status: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } },
-        prescriptions: { select: { id: true, priceKes: true, createdAt: true, counselledAt: true, lines: true }, orderBy: { createdAt: "asc" } },
+        prescriptions: { select: RX_SELECT, orderBy: { createdAt: "asc" } },
         labTests: {
           select: { ...TEST_WITH_VALUE_SELECT, report: { select: { patientSummary: true, clinicalNote: true } } },
           orderBy: { createdAt: "asc" },
@@ -1115,7 +1154,11 @@ export async function recordTriage(
       where: { visitId: visit.id, staffUserId: viewer.userId, endedAt: null },
       select: { id: true },
     });
-    if (!mine) await tx.staffAssignment.create({ data: { visitId: visit.id, staffUserId: viewer.userId, role: "nurse" } });
+    // The nurse who triages takes over from the auto-assigned one, so each visit has one nurse (D72).
+    if (!mine) {
+      await tx.staffAssignment.updateMany({ where: { visitId: visit.id, role: "nurse", endedAt: null }, data: { endedAt: new Date() } });
+      await tx.staffAssignment.create({ data: { visitId: visit.id, staffUserId: viewer.userId, role: "nurse" } });
+    }
   });
   return { ok: true, data: { suggested, category } };
 }
@@ -1130,6 +1173,72 @@ export async function assignDoctor(input: { visitId: string; doctorUserId: strin
     db.staffAssignment.create({ data: { visitId: visit.id, staffUserId: doctor.userId, role: "doctor" } }),
   ]);
   return { ok: true, data: undefined };
+}
+
+/** Shift notes on a visit, newest first, for its assigned or granted nurse and doctor (D73). */
+export async function listNursingNotes(visitId: string): Promise<{ notes: ShiftNoteView[]; canWrite: boolean }> {
+  const { viewer, rel, visit } = await visitFor(visitId, "notes");
+  const [rows, staff] = await Promise.all([db.nursingNote.findMany({ where: { visitId }, orderBy: { createdAt: "desc" } }), staffDirectory()]);
+  return {
+    notes: rows.map((n) => ({
+      id: n.id,
+      shift: n.shift,
+      note: n.note,
+      nurseName: staff.get(n.nurseUserId)?.name ?? "Nurse",
+      temperatureC: num(n.temperatureC),
+      systolic: n.systolic,
+      diastolic: n.diastolic,
+      pulse: n.pulse,
+      spo2: n.spo2,
+      createdAt: n.createdAt.toISOString(),
+    })),
+    canWrite: !visit.endedAt && decide(viewer.role, "writeNote", rel),
+  };
+}
+
+/** Append-only: a correction is a new note, never an edit. */
+export async function addNursingNote(input: { visitId: string } & Record<string, unknown>): Promise<ActionResult<{ noteId: string }>> {
+  const { viewer, visit } = await visitFor(input.visitId, "writeNote");
+  if (visit.endedAt) return fail("INVALID_TRANSITION", "This visit has been checked out.");
+  const parsed = parseNursingNote(input);
+  if (!parsed.ok) return fail("VALIDATION", parsed.message);
+  const created = await db.nursingNote.create({ data: { visitId: visit.id, nurseUserId: viewer.userId, ...parsed.value }, select: { id: true } });
+  return { ok: true, data: { noteId: created.id } };
+}
+
+/** The nurse's open visits, notes due first. Only when the last note was written, never what it says. */
+export async function getMyOpenVisits(): Promise<MyOpenVisit[]> {
+  const viewer = await requireNeed("myPatients");
+  if (viewer.role !== "nurse") return [];
+  const now = new Date();
+  const since = shiftStart(now);
+  const [visits, staff] = await Promise.all([
+    db.visit.findMany({
+      where: { endedAt: null, assignments: { some: { staffUserId: viewer.userId, role: "nurse", endedAt: null } } },
+      select: { ...VISIT_SELECT, nursingNotes: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 } },
+      orderBy: { startedAt: "asc" },
+    }),
+    staffDirectory(),
+  ]);
+  return visits
+    .map((v) => {
+      const last = v.nursingNotes[0]?.createdAt ?? null;
+      return { ...toVisitRow(v, viewer, ASSIGNED, staff, now), lastNoteAt: last?.toISOString() ?? null, noteDue: !last || last < since };
+    })
+    .sort((a, b) => Number(b.noteDue) - Number(a.noteDue) || byPriority(a, b));
+}
+
+/** D74: a form filled by voice is logged when it is submitted (not when extracted), against its patient. */
+export async function logVoiceFill(target: { patientId?: string; visitId?: string; labTestId?: string }): Promise<void> {
+  const viewer = await getViewer();
+  const patientId =
+    target.patientId ??
+    (target.visitId
+      ? (await db.visit.findUnique({ where: { id: target.visitId }, select: { patientId: true } }))?.patientId
+      : target.labTestId
+        ? (await db.labTest.findUnique({ where: { id: target.labTestId }, select: { visit: { select: { patientId: true } } } }))?.visit.patientId
+        : undefined);
+  await recordAccess(viewer, { patientId: patientId ?? null, labTestId: target.labTestId ?? null, action: "voice_fill", outcome: "allowed" });
 }
 
 const REPORTABLE: TestStep[] = ["verified", "released_to_doctor", "released_to_patient"];
@@ -1243,7 +1352,7 @@ export async function getVisitsToClear(): Promise<VisitToClear[]> {
       endedAt: true,
       patient: { select: PATIENT_SELECT },
       labTests: { select: { currentStep: true, testType: { select: { priceKes: true } } } },
-      prescriptions: { select: { priceKes: true } },
+      prescriptions: { where: { notDispensedAt: null }, select: { priceKes: true } },
     },
     orderBy: { startedAt: "asc" },
     take: 300,
@@ -1328,7 +1437,7 @@ async function ownRecord(need: Need): Promise<{ viewer: Viewer; rel: Relationshi
   return { viewer, rel, patientId: viewer.patientId };
 }
 
-const RX_SELECT = { id: true, priceKes: true, createdAt: true, counselledAt: true, lines: true } satisfies Prisma.PrescriptionSelect;
+const RX_SELECT = { id: true, priceKes: true, createdAt: true, counselledAt: true, dispensedAt: true, notDispensedReason: true, lines: true } satisfies Prisma.PrescriptionSelect;
 
 /** The patient's own record. Values and the doctor's summary stay behind the result code (D30, D59). */
 export async function getMyRecord(): Promise<MyRecord> {

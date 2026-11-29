@@ -28,6 +28,7 @@ async function Rows({ basePath }: { basePath: BasePath }) {
         { key: "patient", header: "Patient" },
         { key: "triage", header: "Triage" },
         { key: "stage", header: "Stage" },
+        { key: "nurse", header: "Nurse" },
         { key: "doctor", header: "Doctor" },
         { key: "bill", header: "Bill" },
         { key: "checkout", header: "Check out" },
@@ -49,6 +50,7 @@ async function Rows({ basePath }: { basePath: BasePath }) {
           ),
           triage: <TriageBadge category={v.triageCategory} />,
           stage: journeyLabel(v.stage, v.outcome),
+          nurse: v.nurseName ?? <span className="text-muted">Not assigned</span>,
           doctor: v.doctorName ?? <span className="text-muted">Not assigned</span>,
           bill: BILL_LABEL[v.billStatus],
           checkout: (
