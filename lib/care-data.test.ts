@@ -21,7 +21,7 @@ vi.mock("next/navigation", () => ({
 const db = vi.hoisted(() => {
   const models = [
     "patient", "visit", "staffAssignment", "accessGrant", "accessLog", "labTest", "testEvent", "testType",
-    "triage", "referral", "doctorReport", "prescription", "medicationLine", "dutyShift",
+    "triage", "referral", "doctorReport", "prescription", "medicationLine", "dutyShift", "nursingNote", "rosterSuggestion",
   ];
   const methods = ["findUnique", "findUniqueOrThrow", "findFirst", "findMany", "create", "createMany", "update", "updateMany", "upsert", "count"];
   const client: Record<string, unknown> = {};
@@ -35,7 +35,10 @@ vi.mock("./db", () => ({ db }));
 import {
   checkout,
   clearBill,
+  addNursingNote,
+  getDoctorQueue,
   getMyAccess,
+  noMedicineNeeded,
   getMyRecord,
   getVisitJourney,
   getVisitsToClear,
@@ -359,6 +362,7 @@ describe("getVisitJourney: where the patient is, before a nurse acts", () => {
     assignments: [{ role: "doctor" }],
     referrals: [{ department: "counselling", status: "pending" }],
     _count: { prescriptions: 0 },
+    prescriptions: [],
     labTests: [{ id: "lab_hiv", currentStep: "in_analysis", testType: { canonicalName: "HIV test", sensitive: true } }],
   };
 
@@ -383,5 +387,115 @@ describe("getVisitJourney: where the patient is, before a nurse acts", () => {
       referrals: [{ department: "counselling", status: "pending" }],
       tests: [{ testName: "HIV test" }],
     });
+  });
+});
+
+describe("getDoctorQueue: a prescription the pharmacy couldn't dispense comes back to the doctor (D77)", () => {
+  const queued = (id: string, category: string, prescriptions: Row[]) => ({
+    id,
+    type: "outpatient",
+    startedAt: new Date("2026-11-29T05:00:00Z"),
+    endedAt: null,
+    outcome: null,
+    billStatus: "open",
+    patient: BARAKA,
+    triage: { category, complaint: "Cough" },
+    assignments: [{ staffUserId: "user_drkamau", role: "doctor" }],
+    referrals: [{ status: "done" }],
+    _count: { prescriptions: prescriptions.length || 1 },
+    prescriptions,
+  });
+
+  it("shows 'back with doctor' with the medicine and the reason, first within its triage group, and logs the read", async () => {
+    signIn("user_drkamau", "doctor");
+    db.visit.findMany = vi.fn(async () => [
+      queued("visit_paid", "queue", []),
+      queued("visit_oos", "queue", [{ notDispensedReason: "Out of stock", followUpAt: null, lines: [{ drug: "Amoxicillin", strength: "500 mg" }] }]),
+    ]);
+    const rows = await getDoctorQueue();
+    expect(rows.map((r) => [r.visitId, r.stage])).toEqual([["visit_oos", "back_with_doctor"], ["visit_paid", "awaiting_payment"]]);
+    expect(rows[0].pharmacy).toEqual({ reason: "Out of stock", medicines: ["Amoxicillin 500 mg"] });
+    expect(rows[1].pharmacy).toBeNull();
+    const where = db.visit.findMany.mock.calls[0][0].select.prescriptions.where;
+    expect(where).toEqual({ notDispensedAt: { not: null }, followUpAt: null });
+    expect(db.accessLog.createMany.mock.calls[0][0].data).toEqual([expect.objectContaining({ patientId: BARAKA.id, action: "view_prescription", outcome: "allowed" })]);
+  });
+});
+
+describe("noMedicineNeeded: the doctor's answer to a sent-back prescription (D77)", () => {
+  it("the assigned doctor records it, which takes the visit off 'back with doctor'", async () => {
+    signIn("user_drkamau", "doctor");
+    db.visit.findUnique = vi.fn(async () => openVisit());
+    db.staffAssignment.findFirst = vi.fn(async () => ({ id: "a1" }));
+    expect(await noMedicineNeeded({ visitId: "visit_1" })).toEqual({ ok: true, data: undefined });
+    expect(db.prescription.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { visitId: "visit_1", notDispensedAt: { not: null }, followUpAt: null },
+      data: { followUp: "no_medicine_needed", followUpByUserId: "user_drkamau" },
+    });
+  });
+
+  it("prescribing an alternative also answers it", async () => {
+    signIn("user_drkamau", "doctor");
+    db.visit.findUnique = vi.fn(async () => openVisit());
+    db.staffAssignment.findFirst = vi.fn(async () => ({ id: "a1" }));
+    db.prescription.create = vi.fn(async () => ({ id: "rx_2" }));
+    const lines = [{ drug: "Ciprofloxacin", strength: "500 mg", dose: "1 tablet", frequency: "twice a day", duration: "5 days", instructions: "Drink water." }];
+    await prescribe({ visitId: "visit_1", lines });
+    expect(db.prescription.updateMany.mock.calls[0][0]).toMatchObject({ data: { followUp: "alternative" } });
+  });
+
+  it("a granted doctor (read-only) cannot", async () => {
+    signIn("user_drother", "doctor");
+    db.visit.findUnique = vi.fn(async () => openVisit());
+    db.accessGrant.findFirst = vi.fn(async () => ({ id: "g1" }));
+    await expect(noMedicineNeeded({ visitId: "visit_1" })).rejects.toBeInstanceOf(AccessDenied);
+    expect(db.prescription.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("addNursingNote: own shift only for nurses, any time for doctors (D78, D79)", () => {
+  const visit = () => openVisit({ startedAt: new Date(Date.now() - 2 * 86_400_000) });
+  const slot = dutySlot(new Date());
+  beforeEach(() => {
+    db.visit.findUnique = vi.fn(async () => visit());
+    db.staffAssignment.findFirst = vi.fn(async () => ({ id: "a1" }));
+    db.nursingNote.create = vi.fn(async () => ({ id: "note_1" }));
+  });
+
+  it("a nurse not rostered on the shift is refused, and the refusal is logged", async () => {
+    signIn("user_nurse1", "nurse");
+    db.dutyShift.findMany = vi.fn(async () => [{ staffUserId: "user_nurse2", role: "nurse", date: new Date(`${slot.date}T00:00:00Z`), shift: slot.shift }]);
+    const r = await addNursingNote({ visitId: "visit_1", note: "Comfortable.", ...slot, shiftDate: slot.date });
+    expect(r).toMatchObject({ ok: false, error: "FORBIDDEN", message: expect.stringMatching(/weren't on the roster/) });
+    expect(db.nursingNote.create).not.toHaveBeenCalled();
+    expect(logs()).toContainEqual(expect.objectContaining({ action: "write_nursing_note", outcome: "denied" }));
+  });
+
+  it("the rostered nurse writes it, as a nurse's note for that shift", async () => {
+    signIn("user_nurse1", "nurse");
+    db.dutyShift.findMany = vi.fn(async () => [{ staffUserId: "user_nurse1", role: "nurse", date: new Date(`${slot.date}T00:00:00Z`), shift: slot.shift }]);
+    expect(await addNursingNote({ visitId: "visit_1", note: "Comfortable.", ...slot, shiftDate: slot.date })).toEqual({ ok: true, data: { noteId: "note_1" } });
+    expect(db.nursingNote.create.mock.calls[0][0].data).toMatchObject({ authorUserId: "user_nurse1", authorRole: "nurse", shift: slot.shift, shiftDate: new Date(`${slot.date}T00:00:00Z`) });
+  });
+
+  it("the assigned doctor writes a doctor's note, whoever is rostered", async () => {
+    signIn("user_drkamau", "doctor");
+    db.dutyShift.findMany = vi.fn(async () => [{ staffUserId: "user_nurse2", role: "nurse", date: new Date(`${slot.date}T00:00:00Z`), shift: slot.shift }]);
+    expect(await addNursingNote({ visitId: "visit_1", note: "Review in the morning.", ...slot, shiftDate: slot.date })).toMatchObject({ ok: true });
+    expect(db.nursingNote.create.mock.calls[0][0].data).toMatchObject({ authorUserId: "user_drkamau", authorRole: "doctor" });
+  });
+
+  it("a correction points to the author's own earlier note and keeps its shift; nothing is overwritten", async () => {
+    signIn("user_nurse1", "nurse");
+    db.nursingNote.findUnique = vi.fn(async () => ({ id: "note_0", visitId: "visit_1", authorUserId: "user_nurse1", shift: slot.shift, shiftDate: new Date(`${slot.date}T00:00:00Z`), createdAt: new Date() }));
+    expect(await addNursingNote({ visitId: "visit_1", note: "Correction: pulse was 88.", correctsId: "note_0" })).toMatchObject({ ok: true });
+    expect(db.nursingNote.create.mock.calls[0][0].data).toMatchObject({ correctsId: "note_0", shift: slot.shift });
+    expect(db.nursingNote.update).not.toHaveBeenCalled();
+  });
+
+  it("no one corrects someone else's note", async () => {
+    signIn("user_nurse1", "nurse");
+    db.nursingNote.findUnique = vi.fn(async () => ({ id: "note_0", visitId: "visit_1", authorUserId: "user_nurse2", shift: slot.shift, shiftDate: null, createdAt: new Date() }));
+    expect(await addNursingNote({ visitId: "visit_1", note: "Fixing it.", correctsId: "note_0" })).toMatchObject({ ok: false, error: "FORBIDDEN" });
   });
 });

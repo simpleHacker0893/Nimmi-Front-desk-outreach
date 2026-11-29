@@ -25,10 +25,11 @@ export function outcomesFor(role: Role): VisitOutcome[] {
 export type JourneyStep = { label: string; state: "done" | "current" | "todo"; detail?: string };
 
 export function journeySteps(j: { stage: VisitStage; outcome: VisitOutcome | null; referrals: { department: Department }[] | null }): JourneyStep[] {
-  const at = JOURNEY.indexOf(j.stage);
+  const back = j.stage === "back_with_doctor";
+  const at = JOURNEY.indexOf(back ? "with_doctor" : j.stage);
   return JOURNEY.map((stage, i) => {
     const step: JourneyStep = {
-      label: stage === "checked_out" ? journeyLabel(stage, j.outcome) : journeyLabel(stage, null),
+      label: stage === "checked_out" ? journeyLabel(stage, j.outcome) : journeyLabel(back && i === at ? j.stage : stage, null),
       state: i < at ? "done" : i === at ? "current" : "todo",
     };
     if (stage === "referred" && j.referrals?.length) step.detail = j.referrals.map((r) => DEPARTMENT_LABEL[r.department]).join(", ");

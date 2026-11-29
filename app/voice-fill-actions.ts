@@ -13,7 +13,7 @@ const failed = (message: string) => ({ ok: false as const, message });
 
 const MAY_FILL: Record<FillKind, (role: Role | null) => boolean> = {
   triage: (r) => decide(r, "triage"),
-  nursing_note: (r) => r === "nurse",
+  nursing_note: (r) => r === "nurse" || r === "doctor", // the doctor's note uses the same fields (D78)
   doctor_report: (r) => r === "doctor",
   prescription: (r) => r === "doctor",
   registration: (r) => decide(r, "register"),

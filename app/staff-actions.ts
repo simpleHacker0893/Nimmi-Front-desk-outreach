@@ -4,7 +4,8 @@ import { refresh } from "next/cache";
 import { AccessDenied, readViewer } from "@/lib/access";
 import type { ActionResult } from "@/lib/contract";
 import { pharmacyAction } from "@/lib/pharmacy";
-import { editRoster as edit, type RosterEdit } from "@/lib/roster";
+import { SHIFTS, type Shift, type SuggestionKind } from "@/lib/care";
+import { decideSuggestion as decide, editRoster as edit, suggestRosterChange as suggest, type RosterEdit } from "@/lib/roster";
 import { MESSAGES } from "@/lib/test-data";
 
 // Pharmacy and duty-roster actions. Thin: every check lives in lib/pharmacy.ts, lib/roster.ts -> lib/access.ts.
@@ -38,4 +39,13 @@ export async function cannotDispense(referralId: string, reason: string) {
 export async function editRoster(input: RosterEdit) {
   const base = { date: s(input.date), shift: input.shift, staffUserId: s(input.staffUserId) };
   return run(() => edit(input.op === "swap" ? { ...base, op: "swap", withUserId: s(input.withUserId) } : { ...base, op: input.op === "remove" ? "remove" : "add" }));
+}
+
+export async function suggestRosterChange(input: { date: string; shift: Shift; kind: SuggestionKind; aboutUserId?: string; message: string }) {
+  const shift = SHIFTS.includes(input.shift) ? input.shift : "morning";
+  return run(() => suggest({ date: s(input.date), shift, kind: input.kind, aboutUserId: s(input.aboutUserId) || null, message: s(input.message) }));
+}
+
+export async function decideRosterSuggestion(input: { id: string; accept: boolean; reply?: string }) {
+  return run(() => decide({ id: s(input.id), accept: input.accept === true, reply: s(input.reply) }));
 }

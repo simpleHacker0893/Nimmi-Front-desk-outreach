@@ -296,6 +296,9 @@ model Prescription {
   dispensedByUserId  String?
   notDispensedAt     DateTime? // pharmacy could not dispense: back to the doctor with the reason
   notDispensedReason String?
+  followUp           RxFollowUp? // the doctor's answer to a not-dispensed prescription (D77)
+  followUpAt         DateTime?
+  followUpByUserId   String?
   createdAt          DateTime         @default(now())
   lines              MedicationLine[]
 
@@ -318,18 +321,23 @@ model MedicationLine {
 /// Shift note (CONTEXT.md, D73): the nurse's note on the patient's state, per shift. Append-only like
 /// TestEvent (DB trigger in the nursing_notes migration). FHIR Observation (vitals) + Communication.
 model NursingNote {
-  id           String   @id @default(cuid())
+  id           String        @id @default(cuid())
   visitId      String
-  visit        Visit    @relation(fields: [visitId], references: [id])
-  nurseUserId  String // Clerk userId
+  visit        Visit         @relation(fields: [visitId], references: [id])
+  authorUserId String        @map("nurseUserId") // Clerk userId; the column predates doctors' notes (D78)
+  authorRole   Role          @default(nurse) // nurse or doctor
   shift        Shift
-  note         String // clinical: never shown to reception, accounts, the lab or the patient
+  shiftDate    DateTime?     @db.Date // EAT day the shift starts on; null on notes written before D79
+  correctsId   String? // a correction note points to the earlier note; nothing is overwritten
+  corrects     NursingNote?  @relation("Correction", fields: [correctsId], references: [id])
+  corrections  NursingNote[] @relation("Correction")
+  note         String // clinical: never shown to reception, accounts, the lab, the pharmacy or the patient
   temperatureC Decimal?
   systolic     Int?
   diastolic    Int?
   pulse        Int?
   spo2         Int?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime      @default(now())
 
   @@index([visitId, createdAt])
 }
@@ -422,4 +430,41 @@ model DutyShift {
 
   @@unique([staffUserId, date, shift])
   @@index([date, shift])
+}
+
+/// D80: a nurse or doctor asks the nurse in charge for a roster change. Staff names only, never patient data.
+model RosterSuggestion {
+  id                String                 @id @default(cuid())
+  date              DateTime               @db.Date
+  shift             Shift
+  suggestedByUserId String
+  aboutUserId       String? // the other person in a swap, or who covers / takes time off; else the suggester
+  kind              RosterSuggestionKind
+  message           String
+  status            RosterSuggestionStatus @default(open)
+  reply             String?
+  decidedByUserId   String?
+  decidedAt         DateTime?
+  createdAt         DateTime               @default(now())
+
+  @@index([status, createdAt])
+  @@index([suggestedByUserId])
+}
+
+enum RosterSuggestionKind {
+  swap
+  cover
+  time_off
+}
+
+enum RosterSuggestionStatus {
+  open
+  accepted
+  declined
+}
+
+/// D77: what the doctor did about a prescription the pharmacy could not dispense.
+enum RxFollowUp {
+  alternative
+  no_medicine_needed
 }

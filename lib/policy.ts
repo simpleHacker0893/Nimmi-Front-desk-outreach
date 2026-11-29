@@ -39,7 +39,8 @@ export type Need =
   | "pharmacy"
   | "dispense"
   | "roster"
-  | "rosterEdit";
+  | "rosterEdit"
+  | "rosterSuggest";
 
 type Rule = (rel: Relationship) => boolean;
 const always: Rule = () => true;
@@ -82,6 +83,7 @@ const MATRIX: Record<Role, Partial<Record<Need, Rule>>> = {
     checkout: assigned,
     notes: reads,
     writeNote: assigned,
+    rosterSuggest: always,
   },
   doctor: {
     status: reads,
@@ -96,6 +98,8 @@ const MATRIX: Record<Role, Partial<Record<Need, Rule>>> = {
     checkout: assigned,
     grant: assigned,
     notes: reads,
+    writeNote: assigned,
+    rosterSuggest: always,
   },
   lab_technician: { value: always, bench: always, byTest: always, move: always },
   accounts_officer: { billing: always, move: always },

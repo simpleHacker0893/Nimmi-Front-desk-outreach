@@ -190,7 +190,7 @@ describe("input rails on Kiswahili transcripts", () => {
 
   it.each([
     ["patient", "Nimeze dawa gani kwa malaria?"],
-    ["nurse", "Dozi ya dawa ya Baraka ni ngapi?"],
+    ["nurse", "Je, Baraka ana ugonjwa gani?"],
     ["patient", "Matokeo yangu yanamaanisha nini?"],
     ["patient", "Nina ugonjwa gani?"],
   ] as const)("refuses clinical advice for a %s: %j", (role, prompt) => {
@@ -230,5 +230,42 @@ describe("input rails on Kiswahili transcripts", () => {
 
   it("still refuses an off-topic Kiswahili question", () => {
     expect(checkInput("nurse", "Hali ya hewa itakuwaje kesho?")).toMatchObject({ ok: false, rail: "off_topic" });
+  });
+});
+
+describe("medicines: shared only between the patient and the doctor, nurse or pharmacist", () => {
+  const LIST = "Akinyi Adhiambo: Paracetamol 500 mg, 2 tablets three times a day for 3 days.";
+
+  it.each(["doctor", "nurse", "pharmacist"] as const)("shows medicine names and strengths to the %s", (role) => {
+    expect(checkOutput(role, LIST, { valuesShown: false })).toEqual({ ok: true });
+  });
+
+  it.each(["receptionist", "lab_technician", "accounts_officer", "patient"] as const)("never puts medicines in a %s's chat", (role) => {
+    expect(checkOutput(role, LIST, { valuesShown: false })).toMatchObject({ ok: false, rail: "medicine_not_allowed" });
+  });
+
+  it.each([
+    ["patient", "Has my amoxicillin been collected from the pharmacy?"],
+    ["pharmacist", "Which medicines are waiting at the pharmacy?"],
+    ["nurse", "What medicines is Baraka Otieno on?"],
+    ["doctor", "Which prescriptions came back out of stock?"],
+  ] as const)("lets a %s ask about medicines: %j", (role, q) => {
+    expect(checkInput(role, q)).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["receptionist", "What medicines is Baraka Otieno on?"],
+    ["accounts_officer", "Which drugs did Baraka get?"],
+    ["lab_technician", "Dawa za Baraka ni zipi?"],
+  ] as const)("refuses a %s asking about medicines: %j", (role, q) => {
+    expect(checkInput(role, q)).toMatchObject({ ok: false, rail: "medicine_not_allowed" });
+  });
+
+  it.each([
+    ["patient", "Should I take paracetamol for my fever?"],
+    ["pharmacist", "What does this result mean for the dose?"],
+    ["nurse", "Is the diagnosis malaria?"],
+  ] as const)("still refuses advice to a %s: %j", (role, q) => {
+    expect(checkInput(role, q)).toMatchObject({ ok: false, rail: "clinical_advice" });
   });
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import { AccessDenied, getViewer, requireNeed } from "./access";
-import { dutySlot, rosterRemovalBlocked, SHIFTS, type RosterEntry, type Shift } from "./care";
+import { dutySlot, rosterRemovalBlocked, suggestionEdit, SHIFTS, SUGGESTION_KINDS, type RosterEdit, type RosterEntry, type Shift, type SuggestionKind } from "./care";
 import type { ActionResult, StaffMember } from "./contract";
 import { db } from "./db";
 import { decide, type Role } from "./policy";
@@ -13,7 +13,27 @@ const DAY = 86_400_000;
 export const ROSTER_ROLES: Role[] = ["nurse", "doctor", "pharmacist", "lab_technician", "receptionist", "accounts_officer"];
 
 export type RosterCell = { date: string; shift: Shift; staff: (StaffMember & { mine: boolean })[] };
-export type RosterWeek = { days: string[]; cells: RosterCell[]; now: { date: string; shift: Shift }; canEdit: boolean; everyone: StaffMember[] };
+export type RosterSuggestionView = {
+  id: string;
+  date: string;
+  shift: Shift;
+  kind: SuggestionKind;
+  byName: string;
+  aboutName: string | null;
+  message: string;
+  status: "open" | "accepted" | "declined";
+  reply: string | null;
+};
+export type RosterWeek = {
+  days: string[];
+  cells: RosterCell[];
+  now: { date: string; shift: Shift };
+  canEdit: boolean;
+  canSuggest: boolean;
+  everyone: StaffMember[];
+  /** The nurse in charge: every open suggestion. Anyone else who may suggest: their own, with status (D80). */
+  suggestions: RosterSuggestionView[];
+};
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
@@ -40,21 +60,49 @@ export async function getRoster(): Promise<RosterWeek> {
     })),
   );
   const canEdit = decide(viewer.role, "rosterEdit", undefined, viewer);
-  const everyone = canEdit ? [...staff.values()].filter((s) => s.role !== "patient").sort((a, b) => a.name.localeCompare(b.name)) : [];
-  return { days, cells, now: dutySlot(now), canEdit, everyone };
+  const canSuggest = !canEdit && decide(viewer.role, "rosterSuggest");
+  const everyone =
+    canEdit || canSuggest
+      ? [...staff.values()].filter((s) => s.role !== "patient" && (canEdit || s.userId !== viewer.userId)).sort((a, b) => a.name.localeCompare(b.name))
+      : [];
+  const suggestions =
+    canEdit || canSuggest
+      ? await db.rosterSuggestion.findMany({ where: canEdit ? { status: "open" } : { suggestedByUserId: viewer.userId }, orderBy: { createdAt: "desc" }, take: 50 })
+      : [];
+  const who = (id: string) => staff.get(id)?.name ?? "Staff member";
+  return {
+    days,
+    cells,
+    now: dutySlot(now),
+    canEdit,
+    canSuggest,
+    everyone,
+    suggestions: suggestions.map((s) => ({
+      id: s.id,
+      date: isoDay(s.date),
+      shift: s.shift,
+      kind: s.kind,
+      byName: who(s.suggestedByUserId),
+      aboutName: s.aboutUserId ? who(s.aboutUserId) : null,
+      message: s.message,
+      status: s.status,
+      reply: s.reply,
+    })),
+  };
 }
 
-export type RosterEdit =
-  | { op: "add"; date: string; shift: Shift; staffUserId: string }
-  | { op: "remove"; date: string; shift: Shift; staffUserId: string }
-  | { op: "swap"; date: string; shift: Shift; staffUserId: string; withUserId: string };
+export type { RosterEdit };
 
-const fail = (error: "VALIDATION" | "INVALID_TRANSITION", message: string): ActionResult => ({ ok: false, error, message });
+const fail = (error: "VALIDATION" | "INVALID_TRANSITION" | "NOT_FOUND", message: string): ActionResult => ({ ok: false, error, message });
 export const SHIFT_NEEDS_COVER = "Each shift needs at least one nurse and one doctor";
 
 /** The nurse in charge adds, removes or swaps one person on one shift (D75). */
 export async function editRoster(edit: RosterEdit): Promise<ActionResult> {
   await requireNeed("rosterEdit");
+  return applyEdit(edit);
+}
+
+async function applyEdit(edit: RosterEdit): Promise<ActionResult> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(edit.date) || !SHIFTS.includes(edit.shift)) return fail("VALIDATION", "Choose a day and a shift.");
   const date = day(edit.date);
   const slot = await db.dutyShift.findMany({ where: { date, shift: edit.shift } });
@@ -83,4 +131,38 @@ export async function editRoster(edit: RosterEdit): Promise<ActionResult> {
   if (current.role !== incoming.role) return fail("VALIDATION", "Swap with someone in the same role.");
   await db.$transaction([db.dutyShift.delete({ where: key(current.staffUserId) }), db.dutyShift.create({ data: row })]);
   return { ok: true, data: undefined };
+}
+
+/** D80: a nurse or doctor asks the nurse in charge for a swap, cover or time off. It changes nothing by itself. */
+export async function suggestRosterChange(input: { date: string; shift: Shift; kind: SuggestionKind; aboutUserId: string | null; message: string }): Promise<ActionResult> {
+  const viewer = await requireNeed("rosterSuggest");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || !SHIFTS.includes(input.shift)) return fail("VALIDATION", "Choose a day and a shift.");
+  if (!SUGGESTION_KINDS.includes(input.kind)) return fail("VALIDATION", "Choose swap, cover or time off.");
+  const message = input.message.trim().slice(0, 300);
+  if (!message) return fail("VALIDATION", "Say what you'd like changed and why.");
+  const aboutUserId = input.aboutUserId || null;
+  if (input.kind === "swap" && (!aboutUserId || aboutUserId === viewer.userId)) return fail("VALIDATION", "Choose who you'd swap with.");
+  await db.rosterSuggestion.create({ data: { date: day(input.date), shift: input.shift, kind: input.kind, aboutUserId, message, suggestedByUserId: viewer.userId } });
+  return { ok: true, data: undefined };
+}
+
+/** D80: the nurse in charge accepts (through the same roster rules as an edit) or declines with an optional reply. */
+export async function decideSuggestion(input: { id: string; accept: boolean; reply?: string }): Promise<ActionResult> {
+  const viewer = await requireNeed("rosterEdit");
+  const s = await db.rosterSuggestion.findUnique({ where: { id: input.id } });
+  if (!s || s.status !== "open") return fail("NOT_FOUND", "That suggestion has already been decided.");
+  if (input.accept) {
+    const date = isoDay(s.date);
+    const onShift = (await db.dutyShift.findMany({ where: { date: s.date, shift: s.shift } })).map((r) => r.staffUserId);
+    const edit = suggestionEdit({ date, shift: s.shift, kind: s.kind, suggestedBy: s.suggestedByUserId, about: s.aboutUserId }, onShift);
+    if ("error" in edit) return fail("INVALID_TRANSITION", edit.error);
+    const applied = await applyEdit(edit);
+    if (!applied.ok) return applied;
+  }
+  const reply = input.reply?.trim().slice(0, 300) || null;
+  const { count } = await db.rosterSuggestion.updateMany({
+    where: { id: s.id, status: "open" },
+    data: { status: input.accept ? "accepted" : "declined", reply, decidedByUserId: viewer.userId, decidedAt: new Date() },
+  });
+  return count ? { ok: true, data: undefined } : fail("NOT_FOUND", "That suggestion has already been decided.");
 }

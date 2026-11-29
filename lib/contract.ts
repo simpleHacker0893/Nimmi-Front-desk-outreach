@@ -84,7 +84,7 @@ export type VisitRow = {
 };
 
 /** The doctor's "Waiting to see me" row. */
-export type QueueRow = VisitRow & { complaint: string | null };
+export type QueueRow = VisitRow & { complaint: string | null; pharmacy: { reason: string; medicines: string[] } | null };
 
 export type TriageView = {
   complaint: string;
@@ -174,8 +174,12 @@ export type VisitJourney = {
 export type ShiftNoteView = {
   id: string;
   shift: "morning" | "afternoon" | "night";
+  shiftDate: string;
   note: string;
-  nurseName: string;
+  authorRole: "nurse" | "doctor";
+  authorUserId: string;
+  authorName: string;
+  correctsId: string | null;
   temperatureC: number | null;
   systolic: number | null;
   diastolic: number | null;

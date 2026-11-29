@@ -2,13 +2,13 @@
 
 import { Check, ClipboardPen, NotebookPen, Pill, Plus, Send, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import { addNursingNote, counsel, prescribe, refer, updateReferral, writeReport } from "@/app/care-actions";
+import { addNursingNote, counsel, noMedicineNeeded, prescribe, refer, updateReferral, writeReport } from "@/app/care-actions";
 import { Button } from "@/components/button";
 import { DEPARTMENT_LABEL } from "@/components/care-view";
 import { DictateButton } from "@/components/dictate-button";
 import { useToast } from "@/components/toast";
 import type { ActionResult } from "@/lib/contract";
-import { DEPARTMENTS, FORMULARY, SHIFT_LABEL, SHIFTS, shiftAt, type Department, type ReferralStatus } from "@/lib/care";
+import { DEPARTMENTS, FORMULARY, type Department, type ReferralStatus } from "@/lib/care";
 
 const FIELD = "min-h-11 rounded-md border border-line-strong bg-raised px-3 font-normal";
 
@@ -35,6 +35,19 @@ export function CounselButton({ prescriptionId }: { prescriptionId: string }) {
     <div className="space-y-2">
       <Button variant="secondary" icon={Check} pending={pending} onClick={() => run(() => counsel({ prescriptionId }), "Marked counselled, first dose given.")}>
         Counselled / first dose given
+      </Button>
+      {errorLine}
+    </div>
+  );
+}
+
+/** D77: the doctor's answer when the pharmacy could not dispense and no alternative is needed. */
+export function NoMedicineNeededButton({ visitId }: { visitId: string }) {
+  const { pending, run, errorLine } = useRun();
+  return (
+    <div className="space-y-2">
+      <Button variant="secondary" pending={pending} onClick={() => run(() => noMedicineNeeded({ visitId }), "Recorded: no medicine needed.")}>
+        No medicine needed
       </Button>
       {errorLine}
     </div>
@@ -204,10 +217,13 @@ const NOTE_VITALS = [
   { name: "spo2", label: "SpO₂ (%)", step: "1" },
 ] as const;
 
-/** The assigned nurse's note on the patient's state this shift (D73). Notes are append-only. */
-export function ShiftNoteForm({ visitId }: { visitId: string }) {
+/**
+ * A nurse's or doctor's note on the patient's state for one shift of the visit (D73, D78). Notes are append-only:
+ * with `correctsId` it is a correction note on the same shift as the note it corrects.
+ */
+export function ShiftNoteForm({ visitId, slots, correctsId }: { visitId: string; slots: { value: string; label: string }[]; correctsId?: string }) {
   const { pending, run, errorLine } = useRun();
-  const fresh = () => ({ note: "", shift: shiftAt(new Date()) as string });
+  const fresh = () => ({ note: "", slot: slots[0]?.value ?? "" });
   const [values, setValues] = useState<Record<string, string>>(fresh);
   const [voiced, setVoiced] = useState(false);
   const set = (name: string) => (e: { target: { value: string } }) => setValues((v) => ({ ...v, [name]: e.target.value }));
@@ -216,7 +232,14 @@ export function ShiftNoteForm({ visitId }: { visitId: string }) {
     setVoiced(false);
   };
   return (
-    <form action={() => run(() => addNursingNote({ ...values, visitId, voiceFilled: voiced }), "Shift note saved.", reset)} className="grid gap-4">
+    <form
+      action={() => {
+        const { slot, ...rest } = values;
+        const [shiftDate, shift] = slot.split("|");
+        run(() => addNursingNote({ ...rest, shiftDate, shift, visitId, correctsId: correctsId ?? "", voiceFilled: voiced }), correctsId ? "Correction saved." : "Note saved.", reset);
+      }}
+      className="grid gap-4"
+    >
       <DictateButton
         kind="nursing_note"
         label="Dictate the note"
@@ -225,16 +248,18 @@ export function ShiftNoteForm({ visitId }: { visitId: string }) {
           setVoiced(true);
         }}
       />
-      <label className="grid gap-1 font-bold sm:max-w-xs">
-        Shift
-        <select name="shift" value={values.shift} onChange={set("shift")} className={FIELD}>
-          {SHIFTS.map((s) => (
-            <option key={s} value={s}>{SHIFT_LABEL[s]}</option>
-          ))}
-        </select>
-      </label>
+      {!correctsId && (
+        <label className="grid gap-1 font-bold sm:max-w-sm">
+          Shift
+          <select name="slot" value={values.slot} onChange={set("slot")} className={FIELD}>
+            {slots.map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="grid gap-1 font-bold">
-        How is the patient?
+        {correctsId ? "Correction" : "How is the patient?"}
         <textarea name="note" required maxLength={1000} rows={3} value={values.note} onChange={set("note")} className={`${FIELD} py-2`} />
       </label>
       <fieldset className="grid gap-3 sm:grid-cols-3">
@@ -247,7 +272,7 @@ export function ShiftNoteForm({ visitId }: { visitId: string }) {
         ))}
       </fieldset>
       {errorLine}
-      <Button type="submit" icon={NotebookPen} pending={pending} className="justify-self-start">Save note</Button>
+      <Button type="submit" icon={NotebookPen} pending={pending} className="justify-self-start">{correctsId ? "Save correction" : "Save note"}</Button>
     </form>
   );
 }

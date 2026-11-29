@@ -304,7 +304,7 @@ describe("answer with NemoGuard and Nemotron (NVIDIA_API_KEY set)", () => {
   it("replaces a reply that gives clinical advice with the plain status", async () => {
     signIn("receptionist");
     barakaFbc();
-    nvidia({ reply: "It is in analysis; meanwhile he should take iron 200 mg." });
+    nvidia({ reply: "It is in analysis; meanwhile he should take iron tablets." });
     expect(await answer("Where is Baraka's FBC?")).toMatchObject({ answer: STATUS, rails: [{ stage: "output", rail: "clinical_advice" }] });
   });
 
