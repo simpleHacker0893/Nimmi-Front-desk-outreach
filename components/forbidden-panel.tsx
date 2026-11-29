@@ -21,7 +21,7 @@ export function ForbiddenPanel() {
         </Suspense>
         ) can&apos;t open this page. This attempt was recorded.
       </p>
-      <Link href="/" className="mt-6 inline-flex min-h-11 items-center rounded-md bg-accent px-5 font-bold text-accent-ink hover:brightness-110">
+      <Link href="/dashboard" className="mt-6 inline-flex min-h-11 items-center rounded-md bg-accent px-5 font-bold text-accent-ink hover:brightness-110">
         Go to my dashboard
       </Link>
     </section>

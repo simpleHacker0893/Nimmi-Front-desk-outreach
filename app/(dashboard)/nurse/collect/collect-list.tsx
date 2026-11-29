@@ -1,6 +1,7 @@
 "use client";
 
 import { moveTest } from "@/app/actions";
+import { TestTube } from "lucide-react";
 import { useState } from "react";
 import { DataTable } from "@/components/data-table";
 import { Dialog } from "@/components/dialog";
@@ -56,10 +57,7 @@ export function CollectList({ rows }: { rows: WorklistRow[] }) {
             collect: (
               <Dialog
                 title={`Mark ${r.testName} sample collected`}
-                trigger={{
-                  label: "Mark sample collected",
-                  className: "inline-flex min-h-11 items-center rounded-md bg-accent px-4 font-bold text-accent-ink hover:brightness-110",
-                }}
+                trigger={{ label: "Collect", icon: TestTube, ariaLabel: `Mark sample collected for ${r.patient.name}, ${r.testName}` }}
                 action={() => collect(r)}
                 confirmLabel="Collected"
               >

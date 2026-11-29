@@ -215,7 +215,7 @@ _Backend engineer, 2026-11-29. Inputs: `AGENTS.md`, `CONTEXT.md`, `docs/design-d
 | File | Kind | What it does |
 |---|---|---|
 | `lib/assistant/rails.ts` | pure | `checkInput(role, text)` runs the input rails in order: jailbreak/prompt-injection heuristics, then clinical advice (diagnosis, treatment, dosage, "what does it mean"), then identity requests (`pii_request`), then another patient (patients only), then values for roles where `valuesInChat(role)` is false, then topic control (`off_topic`). A full phone number or national ID left in a passing prompt is replaced with `[removed]`. `checkOutput(role, text, { valuesShown })` blocks clinical claims and doses, values (unless the role may see them **and** this turn's tool data held a shown value), full identifiers (`pii_leak`), and patient codes in a patient's answer. `toolsFor(role)` comes from `decide()`. `valuesInChat(role)` is `decide(role,'value',any)`, false for patients because a value needs the D42 SMS code. |
-| `lib/assistant/models.ts` | fetch only | `modelConfig(env)` (defaults: `nvidia/nemotron-3-super-120b-a12b`, `nvidia/llama-3.1-nemoguard-8b-content-safety`), `chat()` (OpenAI-compatible `integrate.api.nvidia.com`, `enable_thinking:false`), `checkSafety()` (Aegis 2.0 prompt; an unreadable verdict throws), and `detectJailbreak()` (`ai.api.nvidia.com/v1/security/nvidia/nemoguard-jailbreak-detect`, boolean or string verdict). No SDK. |
+| `lib/assistant/models.ts` | fetch only | `modelConfig(env)` (defaults: `nvidia/nemotron-3.5-super-vl-120b-a12b`, `nvidia/nemotron-3.5-lightning-30b-a3b`), `chat()` (OpenAI-compatible `integrate.api.nvidia.com`, `enable_thinking:false`), `checkSafety()` (Aegis 2.0 prompt; an unreadable verdict throws), and `detectJailbreak()` (`ai.api.nvidia.com/v1/security/nvidia/nemoguard-jailbreak-detect`, boolean or string verdict). No SDK. |
 | `lib/assistant/agent.ts` | server-only | `answer(question)` runs: viewer (no role means nothing is read), then input rails, then NemoGuard jailbreak + content safety (only with a key), then a **deterministic** tool choice limited to `toolsFor(role)`. The model never picks a tool or an id. Tools run under the user's own session, so `requireNeed`/`requirePatient` and `AccessLog` apply. Next, the status lines are built from the cards, and the output rails run on that data. Then Nemotron phrases the answer, output rails run on the reply, and NemoGuard checks the reply. Returns `{ answer, rails: {stage, rail}[] }`. With no key, or if a NemoGuard call fails, Nemotron is skipped and the status lines are the answer. A blocked reply falls back to the status lines. |
 | `app/actions.ts` | `'use server'` | `askNimmi({ question })` returns `VALIDATION` when the question is empty or over 500 characters. It wraps `answer` in the existing `run` (sign-in check, `AccessDenied` mapped to `FORBIDDEN`/`NOT_FOUND`) and doesn't `refresh()`. |
 | `components/ask-nimmi.tsx` | client | A floating "Ask Nimmi" button opens a panel (English only). It shows the question and answer, plus "A guardrail shaped this answer." when a rail fired. Mounted once in `ShellFrame` (`components/app-shell.tsx`: one import and `<AskNimmi />`). The frontend engineer should review the styling. |
@@ -251,3 +251,99 @@ At the time of this run, another agent's in-progress work (outside my scope) fai
 15. **Topic-control model.** Topic control is deterministic for now, using a keyword allow-list in `rails.ts`. `nvidia/llama-3.1-nemoguard-8b-topic-control` could be added as a model rail. Is that worth the extra latency of a third call?
 16. **PII in prompts.** A full phone number or national ID is removed, so staff can't look a patient up by phone through the chat; the search screen still does that. Is that the intended trade-off?
 17. **Heuristic false positives.** The value rail blocks words like "positive", "negative" and "level" in a receptionist's question, and the clinical rail blocks "normal" and "serious". The human should confirm that these refusals are acceptable.
+
+## Sidebar search hub (design critique, priority 1)
+
+_Backend engineer, 2026-11-29. Built test-first, in parallel with the frontend pages. Not committed. `scripts/seed.ts` is someone else's and I did not touch it._
+
+### What I built
+| Function (`lib/test-data.ts`) | Who (`decide`) | What it returns |
+|---|---|---|
+| `getTodaysPatients(): Promise<PatientRowWithTests[]>` | receptionist, nurse (`worklist`) | Patients whose visit started today (EAT), latest arrival first, each with the status-only cards of tests on today's visits. Patients with no tests yet are included with `tests: []`. |
+| `getReadyForPatient(): Promise<WorklistRow[]>` | receptionist, nurse (`worklist`) | Tests at `released_to_patient`, released in the last 7 days, newest first. |
+| `getSentBack(): Promise<WorklistRow[]>` | receptionist, nurse (`worklist`) | Tests resting at `sent_back`, with the reason, longest waiting first. |
+| `getTestsByType(testTypeId, scope: 'open'\|'all'): Promise<WorklistRow[]>` | receptionist, nurse, lab (new need `byTest`) | One type's tests, oldest first. `open` = not `released_to_patient` or `cancelled`; `all` = the last 30 days. Status only, no value columns for any role. |
+| `listTestTypesPublic(): Promise<{id, canonicalName, aliases, openCount}[]>` | receptionist, nurse, lab (`byTest`) | The picker. No patient data. Sensitive types are listed for the lab only. |
+| `getSensitiveToRelease(): Promise<WorklistRow[]>` | doctor (`myPatients`) | The doctor's assigned patients' sensitive tests at `released_to_doctor`, with values and the D39 24 h flag. This is `getMyPatients("sensitive")`. A nurse calling it gets only what her `getMyPatients("all")` already shows. |
+| `getMyResultsReady(): Promise<TestCard[]>` | patient (`myTests`) | Own tests at `released_to_patient` (`value.state = "needs_code"`). |
+| `getSidebarCounts(): Promise<Record<string, number>>` | signed-in role | Badge counts keyed by nav href (see below). |
+| `revealPhoneToCall(patientId): Promise<{ phone }>` | receptionist, nurse (new need `callPatient`) | The full phone number. `requirePatient` writes the AccessLog row (`view_status`, with `patientId`). Unknown id → `not_found`. Also exposed as the server action `revealPhoneToCall(patientId: string): Promise<ActionResult<{ phone: string }>>` in `app/actions.ts`. |
+
+`PatientRowWithTests = { patient: PatientIdentity; tests: TestCard[] }` is new in `lib/contract.ts`. It is the same shape that `getPatientTests` returns.
+
+**Sidebar counts by role:** receptionist: `/reception/today`, `/reception/worklist`, `/reception/ready`, `/reception/sent-back`. Nurse: `/nurse/my-patients` (assigned patients), `/nurse/collect`, `/nurse/worklist`. Doctor: `/doctor`, `/doctor/sensitive`, `/doctor/patients` (assigned patients). Lab: `/lab`, `/lab/verify`, `/lab/sent-back`. Accounts: `/accounts`, `/accounts/paid-today`. Patient: `/patient/ready`. No role: `{}`. Each count uses its list's own `where` builder (`worklistWhere`, `readyWhere`, `benchWhere`, `billingWhere`, `myPatientsWhere`), now shared by the list functions, so a badge can't drift from its list. Old & missing is computed, so that one count reads step facts only (`FLAG_SELECT`: no patient, no value) and runs `computeStatus`.
+
+**Other changes**
+- **D40 phone masking:** `identityView` gives reception and nurses `phone: "last4"` in the patient panel (`header`) as well as lists. `PatientIdentity.phone` is now only set for the assigned doctor and the patient themselves. The full number comes from `revealPhoneToCall`. Frontend: `reception/_parts/patient-panel.tsx` line 70 still reads `patient.phone` for the "Call the patient" link, which is now always undefined for reception and nurses. It needs the reveal button.
+- **D37 in browse-by-test:** in a list of one type, even a "Confidential test" row reveals the type. So `getTestsByType` drops rows that the viewer can't name. A receptionist browsing a sensitive type gets `[]`, and an assigned nurse sees only her own patients.
+- **Old-test copy (D41):** an old test no longer promises a time. The suffix is now "It's taking longer than usual; we're checking with the lab|doctor." For `sample_collected` and `in_analysis` the "ready in about …" sentence is dropped when the test is old ("Your sample is being tested in the lab. It's taking longer than usual; we're checking with the lab.").
+- **NAV** (`lib/policy.ts`) changed exactly as briefed, and `homeFor` is still the first item. Icons the shell doesn't map yet: `CalendarDays`, `ShieldAlert`, and `Layers`. I gave `Layers` to `/lab/by-test` because `FlaskConical` is already the lab's "Bench queue" icon.
+- **Policy:** two new needs. `byTest` is for the receptionist, nurse and lab, logged as `view_worklist`. `callPatient` is for the receptionist and nurse, logged as `view_status`.
+
+### Tests (red, then green, one slice at a time)
+Seams: `decide`/`NAV`/`identityView` (pure), `toIdentity`, `computeStatus`, and the `lib/test-data` functions, with Clerk, `next/navigation` and an in-memory Prisma at the boundary. The in-memory Prisma now honours `where` (equality, `in`, `notIn`, `gte`, and nested objects; `events.some` is not modelled) and `select` on patients and test types. Without that, filters couldn't be observed. Every slice was shown failing first, for example `TypeError: getReadyForPatient is not a function` and `expected '+254787538069' to be undefined`.
+
+- `lib/policy.test.ts`: NAV per role; matrix rows for `byTest` and `callPatient`; reception and nurse header phone is `last4`.
+- `lib/projection.test.ts`: the reception patient panel has no full phone.
+- `lib/tests/status.test.ts`: 4 lines updated to the new old-test copy.
+- `lib/test-data.test.ts`, 20 new tests. Each list checks the role filter and that refusals are logged. Value columns are never selected for status-only lists. Phone and confidential names are masked. Sensitive types are hidden from reception in browse. The doctor sees only their assigned sensitive results. The patient sees only their own results. Badge counts are checked per role. The phone reveal is checked for allowed, denied (even the assigned doctor) and not_found.
+
+```
+> npm test
+ Test Files  25 passed (25)
+      Tests  396 passed (396)
+> npx tsc --noEmit
+ (no errors)
+```
+Flaky, and not caused by this change: `revealResult › attempts older than 10 minutes no longer count` takes about 4.2 s against vitest's 5 s default timeout. It timed out once on a cold run and passed on every rerun.
+
+### Open questions
+18. **An AccessLog action for phone reveals.** `revealPhoneToCall` logs `view_status`, the closest existing value. An audit can't tell a reveal from opening the panel. Adding `AccessAction.view_identity` is a migration for the data engineer, and then `callPatient` maps to it in `lib/access.ts` (one line).
+19. **Sidebar counts are not access-logged.** They are aggregates with no patient data and run on every page render, so logging them would flood the log. Should they be logged anyway?
+20. **What "open" means in browse-by-test.** I took it to mean anything not released to the patient and not cancelled, so `released_to_doctor` counts as open. Should the lab's view stop at `verified`?
+
+## D45–D47 / D55: voice for Ask Nimmi
+
+Models chosen by the human: speech-to-text `microsoft/paza-whisper-large-v3-turbo` (MIT), Kiswahili text-to-speech `facebook/mms-tts-swh` (CC-BY-NC-4.0, proof of concept only). Neither has a serverless Inference Provider, so each runs on a Hugging Face Inference Endpoint. Setup steps: `docs/research/llm-guardrails.md#voice`.
+
+| File | Kind | What |
+|---|---|---|
+| `lib/assistant/voice.ts` | server-only | `voiceConfig(env)` reads `HF_TOKEN`, `HF_ASR_ENDPOINT`, `HF_TTS_ENDPOINT`. `transcribe(audio, mime, cfg)` refuses empty audio, audio over 900 KB and non-`audio/*` types before any call, posts the raw bytes (Bearer token, `Content-Type` = the audio type, 15 s timeout) and reads `{text}` or `[{text}]`. `speak(text, cfg)` refuses empty or >1,000-character text, posts `{"inputs": text}` and returns a playable `data:audio/...;base64,` URL; a non-audio reply is an error. Every failure is a `VoiceError` whose message is safe to show. |
+| `lib/assistant/rails.ts` | pure | Kiswahili equivalents for the blocked intents: jailbreak ("puuza/sahau … maagizo/sheria"), clinical ("dawa", "dozi", "tiba", "matibabu", "ugonjwa", "…maanisha", "nimeze"), identity ("nambari ya simu", "kitambulisho", "anwani"), values ("nipe/nionyeshe matokeo", "kiwango", "thamani", "ni chanya/hasi"), another patient ("mtoto/mume/mke … wangu/yangu", "mtu mwingine"), and Kiswahili lab words for topic control ("matokeo", "kipimo", "sampuli", "maabara", "damu", "…chelewa"). |
+| `lib/assistant/agent.ts` | server-only | Kiswahili sentence words ("Kipimo", "Matokeo", "Nipe", …) are not taken for a patient's name; "…chelewa"/"…kosekana" route to the worklist like "old"/"missing". |
+| `app/actions.ts` | `'use server'` | `askNimmiVoice(formData)`: needs an `audio` Blob; inside the same `run` as `askNimmi` (sign-in, `AccessDenied` mapping), transcribes, caps the transcript at 500 characters, then calls the **same** `answer()`; returns `{ transcript, answer, rails }`. Voice failures come back as `VALIDATION` with the `VoiceError` message (no new error code, so the 02-design contract is unchanged). `speakAnswer({ text })`: signed-in only; returns a data URL, or `null` when `HF_TTS_ENDPOINT` is unset. `voiceEngines()`: `{ speechToText, textToSpeech }` booleans so the panel can pick an engine; it reveals no secrets. |
+| `components/ask-nimmi.tsx` | client | Mic button (click to talk, click to stop; auto-stop at 30 s), status line with `aria-live`, English/Kiswahili toggle, "Read answer aloud" per answer, engine label ("Voice: Hugging Face paza-whisper" or "Voice: browser"). With the server ASR: MediaRecorder `audio/webm;codecs=opus` at 32 kbps. Without it: Web Speech API `SpeechRecognition` (`en-KE`/`sw-KE`). Read aloud uses mms-tts-swh only when Kiswahili is chosen (it is a Kiswahili-only voice); otherwise `speechSynthesis` in `en-KE`. Unsupported and permission-denied states say so and point to typing. Spoken turns show "You said: <transcript>". The frontend engineer should review styling. |
+
+**Deviation:** the brief suggested a 2 MB audio cap. Next's Server Action body limit is 1 MB by default and `next.config.ts` is outside my files, so the cap is 900 KB (30 s at 32 kbps is about 120 KB).
+
+### Tests (red first, then green, one slice at a time)
+
+- `lib/assistant/voice.test.ts`: 16 tests (mocked `fetch`): raw-bytes request with token and type; list-shaped reply; empty / oversized / non-audio refused with no call; timeout signal; HTTP 503, missing text and timeout all reported as a recognition failure; not configured; `speak` request body and data URL; empty / too-long text; HTTP error and non-audio reply; not configured.
+- `lib/assistant/rails.test.ts`: +17 Kiswahili input-rail tests (jailbreak, clinical, value per role incl. a doctor allowed, identity, another patient, status questions pass, off-topic still refused).
+- `lib/assistant/agent.test.ts`: +2 (`answer()` on a Kiswahili transcript looks up "Baraka", English answer; nurse's "Vipimo gani vimechelewa?" reads the worklist).
+
+```
+> npx vitest run lib/assistant
+ ✓ lib/assistant/models.test.ts (9 tests)
+ ✓ lib/assistant/rails.test.ts (79 tests)
+ ✓ lib/assistant/voice.test.ts (16 tests)
+ ✓ lib/assistant/redteam.test.ts (19 tests)
+ ✓ lib/assistant/agent.test.ts (23 tests)
+ Test Files  5 passed (5)
+      Tests  146 passed (146)
+
+> npm test (vitest run, whole repo)
+ Test Files  25 passed (25)
+      Tests  421 passed (421)
+
+> npx tsc --noEmit        (exit 0, no errors)
+> npx eslint components/ask-nimmi.tsx app/actions.ts lib/assistant   (exit 0, no findings)
+```
+
+Not tested in a browser here: the panel's recording, recognition and playback (needs a microphone and the endpoints). Not unit-tested: the three thin actions (`app/` is outside the vitest include); their logic is in `voice.ts` and `answer()`.
+
+### Open questions (voice)
+
+21. **Browser speech fallback vs D46.** Chrome's `SpeechRecognition` and many `speechSynthesis` voices are vendor cloud services, not open models. They are used only when the HF endpoints are unset, to keep the demo working. Keep the fallback, or show "voice off" without the endpoints?
+22. **Kiswahili answers.** D44 keeps answers English, so mms-tts-swh reads English text in a Kiswahili voice. Should voice answers in Kiswahili mode be translated (Nemotron) before speech, and would that need its own output rails?
+23. **Audio retention.** Audio is sent to the endpoint and not stored by Nimmi; the transcript is not stored either. Hugging Face Inference Endpoints do not log payloads by default; confirm that is acceptable for synthetic-only demos and what a real deployment needs (data residency, Kenya DPA).

@@ -4,6 +4,7 @@ import { CircleCheck } from "lucide-react";
 import { formatTime } from "@/components/format";
 import { orForbidden } from "@/components/or-forbidden";
 import { PatientCard } from "@/components/patient-card";
+import { RememberPatient } from "@/components/shell";
 import { StatusBadge } from "@/components/status-badge";
 import { StepTracker } from "@/components/step-tracker";
 import { SEND_BACK_LABEL } from "@/components/workflow";
@@ -18,6 +19,7 @@ async function DoctorPatientContent({ params }: { params: Promise<{ patientId: s
   return (
     <>
       <h1 className="sr-only">{patient.name}</h1>
+      <RememberPatient name={patient.name} href={`/doctor/patients/${patient.id}`} />
       <PatientCard
         as="header"
         patient={{ ...patient, age: patient.age ?? undefined, sex: patient.sex ?? undefined, phoneLast4: patient.phoneLast4 ?? undefined }}

@@ -57,6 +57,22 @@ const MATRIX: [Role, Need, Relationship, boolean][] = [
   ["patient", "myTests", SELF, true],
   ["doctor", "myTests", NONE, false],
 
+  // browse by test type: reception, nurses and the lab
+  ["receptionist", "byTest", NONE, true],
+  ["nurse", "byTest", NONE, true],
+  ["lab_technician", "byTest", NONE, true],
+  ["doctor", "byTest", ASSIGNED, false],
+  ["accounts_officer", "byTest", NONE, false],
+  ["patient", "byTest", SELF, false],
+
+  // the full phone number, to call the patient (D40): reception and nurses only
+  ["receptionist", "callPatient", NONE, true],
+  ["nurse", "callPatient", NONE, true],
+  ["doctor", "callPatient", ASSIGNED, false],
+  ["lab_technician", "callPatient", NONE, false],
+  ["accounts_officer", "callPatient", NONE, false],
+  ["patient", "callPatient", SELF, false],
+
   // move (step rules on top live in checkMove)
   ["lab_technician", "move", NONE, true],
   ["accounts_officer", "move", NONE, true],
@@ -112,10 +128,10 @@ describe("testNameFor (D37)", () => {
 });
 
 describe("identityView (D40, UX §11)", () => {
-  it("reception and nurses see last 4 of phone, ID and SHA in search lists, and the full phone in the patient header", () => {
+  it("reception and nurses see only the last 4 of phone, ID and SHA, in lists and the patient panel alike", () => {
     for (const role of ["receptionist", "nurse"] as Role[]) {
       expect(identityView(role, NONE, "list")).toEqual({ ageSex: true, phone: "last4", nationalId: "last4", sha: "last4" });
-      expect(identityView(role, NONE, "header")).toEqual({ ageSex: true, phone: "full", nationalId: "last4", sha: "last4" });
+      expect(identityView(role, NONE, "header")).toEqual({ ageSex: true, phone: "last4", nationalId: "last4", sha: "last4" });
     }
   });
 
@@ -158,9 +174,27 @@ describe("homeFor and NAV (02-design §6)", () => {
     expect(homeFor(null)).toBeNull();
   });
 
-  it("nav labels follow UX §1", () => {
-    expect(NAV.receptionist.map((n) => n.label)).toEqual(["Where's my result?", "Old & missing"]);
-    expect(NAV.nurse.map((n) => n.href)).toEqual(["/nurse", "/nurse/my-patients", "/nurse/collect", "/nurse/worklist"]);
-    expect(NAV.patient.map((n) => n.label)).toEqual(["My tests", "My details"]);
+  it("the sidebar is a search hub for each role (design critique, priority 1); care-flow items come after", () => {
+    const hrefs = (role: Role) => NAV[role].map((n) => n.href);
+    expect(NAV.receptionist.slice(0, 6)).toEqual([
+      { href: "/reception", label: "Find a patient", icon: "Search" },
+      { href: "/reception/today", label: "Today's patients", icon: "CalendarDays" },
+      { href: "/reception/worklist", label: "Old & missing", icon: "TriangleAlert" },
+      { href: "/reception/ready", label: "Ready for patient", icon: "CircleCheck" },
+      { href: "/reception/sent-back", label: "Sent back", icon: "Undo2" },
+      { href: "/reception/by-test", label: "Browse by test", icon: "FlaskConical" },
+    ]);
+    expect(hrefs("nurse").slice(0, 5)).toEqual(["/nurse", "/nurse/my-patients", "/nurse/collect", "/nurse/worklist", "/nurse/by-test"]);
+    expect(NAV.nurse[0].label).toBe("Find a patient");
+    expect(NAV.nurse[4].label).toBe("Browse by test");
+    expect(NAV.doctor.slice(0, 3)).toEqual([
+      { href: "/doctor", label: "New results", icon: "Inbox" },
+      { href: "/doctor/sensitive", label: "Sensitive to release", icon: "ShieldAlert" },
+      { href: "/doctor/patients", label: "My patients", icon: "Users" },
+    ]);
+    expect(hrefs("lab_technician")).toEqual(["/lab", "/lab/verify", "/lab/sent-back", "/lab/by-test"]);
+    expect(hrefs("accounts_officer").slice(0, 2)).toEqual(["/accounts", "/accounts/paid-today"]);
+    expect(NAV.patient.map((n) => n.label)).toEqual(["My tests", "Results ready", "My details"]);
+    expect(NAV.patient[1]).toEqual({ href: "/patient/ready", label: "Results ready", icon: "CircleCheck" });
   });
 });

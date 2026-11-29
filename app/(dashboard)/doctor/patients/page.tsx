@@ -44,7 +44,7 @@ async function DoctorPatientsContent() {
                 </span>
               ),
             },
-            action: { label: "Open", href: `/doctor/patients/${p.id}` },
+            action: { label: "Open", href: `/doctor/patients/${p.id}`, ariaLabel: `Open ${p.name}` },
           };
         })}
         emptyText="No patients are assigned to you."

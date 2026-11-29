@@ -15,7 +15,7 @@ type Gathered = { text: string; facts: boolean; valuesShown: boolean };
 
 // Words that start with a capital but are not a patient's name.
 const NOT_A_NAME = new Set(
-  "Where What When Which Who Why How Is Are Was Were Has Have Any Can Could Show Tell Give List The My His Her Their Test Tests Result Results Full Blood Count Urine Stool Malaria Patient Patients Please Lab".split(" "),
+  "Where What When Which Who Why How Is Are Was Were Has Have Any Can Could Show Tell Give List The My His Her Their Test Tests Result Results Full Blood Count Urine Stool Malaria Patient Patients Please Lab Kipimo Vipimo Matokeo Je Nipe Nionyeshe Niambie Mgonjwa Wagonjwa Sampuli Damu".split(" "),
 );
 
 function patientIn(question: string): string | null {
@@ -64,7 +64,7 @@ async function gather(role: Role, tools: ToolName[], question: string): Promise<
     const mine = (await data.getMyPatients("all")).filter((r) => matches(r.patient.name, who));
     return facts(rows(mine), `${who} is not one of your patients with recent tests.`);
   }
-  if (/\b(old|missing|overdue|late|worklist)\b/i.test(question) && tools.includes("getWorklist"))
+  if (/\b(old|missing|overdue|late|worklist|\w*chelewa|\w*kosekana)\b/i.test(question) && tools.includes("getWorklist"))
     return facts(rows(await data.getWorklist()), "Nothing is old or missing right now.");
   if (tools.includes("getMyPatients")) {
     const view = /\bnew\b/i.test(question) ? "new" : "all";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatKes, formatTime } from "./format";
+import { compactDuration, formatDuration, formatKes, formatTime } from "./format";
 
 describe("03-ux §0 formats", () => {
   it("durations read '25 min', '1 h 25 min', '2 h'", () => {
@@ -15,5 +15,13 @@ describe("03-ux §0 formats", () => {
 
   it("money reads 'KES 1,200'", () => {
     expect(formatKes(1200)).toBe("KES 1,200");
+  });
+});
+
+describe("compactDuration: table cells that must stay on one line", () => {
+  it("reads '29 h 58 m', '45 m', '2 h'", () => {
+    expect(compactDuration(29 * 60 + 58)).toBe("29 h 58 m");
+    expect(compactDuration(45)).toBe("45 m");
+    expect(compactDuration(120)).toBe("2 h");
   });
 });

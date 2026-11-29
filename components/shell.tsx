@@ -1,19 +1,23 @@
 "use client";
 
+import { useAuth, UserButton } from "@clerk/nextjs";
 import {
-  Circle, CircleCheck, Check, FlaskConical, Inbox, List, Menu, Monitor, Moon, PanelLeft, PanelLeftClose, Plus,
-  Receipt, Search, Sun, TestTube, TriangleAlert, Undo2, User, Users, X, type LucideIcon,
+  CalendarDays, Circle, CircleCheck, Check, ClipboardList, DoorOpen, FileText, FlaskConical, History, Inbox, Layers, List, Menu, Monitor, Moon, PanelLeft,
+  PanelLeftClose, Pill, Plus, Receipt, Search, ShieldAlert, Stethoscope, Sun, TestTube, TriangleAlert, Undo2, User, UserPlus, Users, Wallet, X,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { createContext, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, Suspense, use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { currentNavHref } from "./active-nav";
 import { Dialog } from "./dialog";
+import { pushRecent, readRecent, RECENT_KEY, type RecentPatient } from "./recent";
 import type { NavItem } from "@/lib/policy";
 
 // NAV (lib/policy.ts) names its icons as lucide-react component names.
 const ICONS: Record<string, LucideIcon> = {
   Search, TriangleAlert, Users, TestTube, FlaskConical, CircleCheck, Undo2, Inbox, Plus, Receipt, Check, List, User,
+  CalendarDays, Layers, ShieldAlert, UserPlus, DoorOpen, Stethoscope, ClipboardList, Wallet, Pill, FileText,
 };
 const iconFor = (name: string) => ICONS[name] ?? Circle;
 
@@ -81,12 +85,19 @@ export function MenuButton() {
 // Label that sits beside the icon when expanded and becomes a tooltip when collapsed
 // (shown on hover and on keyboard focus; it stays the link's accessible name either way).
 const LABEL =
-  "truncate md:collapsed:pointer-events-none md:collapsed:absolute md:collapsed:left-full md:collapsed:z-50 md:collapsed:ml-3 " +
+  "min-w-0 leading-tight md:collapsed:pointer-events-none md:collapsed:absolute md:collapsed:left-full md:collapsed:z-50 md:collapsed:ml-3 " +
   "md:collapsed:whitespace-nowrap md:collapsed:rounded md:collapsed:bg-ink md:collapsed:px-2 md:collapsed:py-1 md:collapsed:text-sm " +
   "md:collapsed:font-normal md:collapsed:text-surface md:collapsed:opacity-0 md:collapsed:shadow-[0_2px_8px_oklch(0_0_0/0.2)] " +
   "md:collapsed:transition-opacity md:collapsed:group-hover:opacity-100 md:collapsed:group-focus-visible:opacity-100";
 
-export function Sidebar({ items, staff }: { items: NavItem[]; staff: boolean }) {
+export type QuickSearch = { href: string; hint: string };
+
+export function Sidebar({ items, staff, counts, search }: {
+  items: NavItem[];
+  staff: boolean;
+  counts?: Promise<Record<string, number>>;
+  search?: QuickSearch;
+}) {
   const pathname = usePathname();
   const active = currentNavHref(items, pathname);
   const { drawerOpen, setDrawerOpen } = use(ShellContext);
@@ -172,6 +183,21 @@ export function Sidebar({ items, staff }: { items: NavItem[]; staff: boolean }) 
             <span className="sr-only">Close menu</span>
           </button>
         </div>
+        <div className="border-b border-line p-2 max-md:hidden">
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={!collapsed}
+            aria-controls="sidebar"
+            className="group relative flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-muted hover:bg-sunken hover:text-ink md:collapsed:justify-center md:collapsed:px-0"
+          >
+            {collapsed ? <PanelLeft aria-hidden className="size-5 shrink-0" /> : <PanelLeftClose aria-hidden className="size-5 shrink-0" />}
+            <span className={LABEL}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
+          </button>
+        </div>
+        {search && (
+          <SidebarSearch search={search} iconWhenCollapsed={!items.some((i) => i.href === search.href)} onExpand={() => collapsed && toggle()} />
+        )}
         <nav aria-label="Main" className="flex-1 overflow-y-auto p-2 md:collapsed:overflow-visible">
           <ul className="space-y-1">
             {items.map((item) => {
@@ -191,48 +217,19 @@ export function Sidebar({ items, staff }: { items: NavItem[]; staff: boolean }) 
                     {current && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-r bg-accent" />}
                     <Icon aria-hidden className={`size-5 shrink-0 ${current ? "text-accent" : "text-muted"}`} />
                     <span className={LABEL}>{item.label}</span>
+                    {counts && (
+                      <Suspense>
+                        <CountBadge counts={counts} href={item.href} />
+                      </Suspense>
+                    )}
                   </Link>
                 </li>
               );
             })}
           </ul>
+          {staff && <RecentlyViewed base={`/${items[0]?.href.split("/")[1] ?? ""}`} onNavigate={() => setDrawerOpen(false)} />}
         </nav>
-        <div className="border-t border-line p-2 max-md:hidden">
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={!collapsed}
-            aria-controls="sidebar"
-            className="group relative flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-muted hover:bg-sunken hover:text-ink md:collapsed:justify-center md:collapsed:px-0"
-          >
-            {collapsed ? <PanelLeft aria-hidden className="size-5 shrink-0" /> : <PanelLeftClose aria-hidden className="size-5 shrink-0" />}
-            <span className={LABEL}>{collapsed ? "Expand sidebar" : "Collapse sidebar"}</span>
-          </button>
-        </div>
       </aside>
-
-      {!staff && (
-        <nav id="tabbar" aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-raised pb-[env(safe-area-inset-bottom)] md:hidden">
-          <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
-            {items.map((item) => {
-              const Icon = iconFor(item.icon);
-              const current = item.href === active;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={current ? "page" : undefined}
-                    className={`flex min-h-16 flex-col items-center justify-center gap-1 text-sm ${current ? "font-bold text-ink" : "text-muted"}`}
-                  >
-                    <Icon aria-hidden className={`size-5 ${current ? "text-accent" : ""}`} />
-                    <span className={current ? "border-b-2 border-accent" : "border-b-2 border-transparent"}>{item.label}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
 
       {staff && (
         <Dialog title="Keyboard shortcuts" open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
@@ -255,13 +252,168 @@ export function Sidebar({ items, staff }: { items: NavItem[]; staff: boolean }) 
   );
 }
 
+// Rendered after <main> so a phone screen reader meets the page content before the tab bar.
+export function TabBar({ items }: { items: NavItem[] }) {
+  const active = currentNavHref(items, usePathname());
+  return (
+    <nav id="tabbar" aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-raised pb-[env(safe-area-inset-bottom)] md:hidden">
+      <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
+        {items.map((item) => {
+          const Icon = iconFor(item.icon);
+          const current = item.href === active;
+          return (
+            <li key={item.href}>
+              <Link
+                href={item.href}
+                aria-current={current ? "page" : undefined}
+                className={`flex min-h-16 flex-col items-center justify-center gap-1 text-sm ${current ? "font-bold text-ink" : "text-muted"}`}
+              >
+                <Icon aria-hidden className={`size-5 ${current ? "text-accent" : ""}`} />
+                <span className={current ? "border-b-2 border-accent" : "border-b-2 border-transparent"}>{item.label}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+function CountBadge({ counts, href }: { counts: Promise<Record<string, number>>; href: string }) {
+  const n = use(counts)[href];
+  if (!n) return null;
+  const unit = /\/(today|patients|my-patients)$/.test(href) ? "patient" : "test";
+  return (
+    <span
+      aria-label={`${n} ${unit}${n === 1 ? "" : "s"}`}
+      className={
+        "ml-auto min-w-6 rounded-full bg-sunken px-1.5 text-center text-xs leading-5 font-bold text-ink tabular-nums group-aria-[current=page]:bg-accent group-aria-[current=page]:text-accent-ink " +
+        "md:collapsed:absolute md:collapsed:top-1 md:collapsed:right-1 md:collapsed:ml-0 md:collapsed:min-w-5 md:collapsed:px-1 md:collapsed:text-[0.6875rem] md:collapsed:leading-4"
+      }
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
+
+// Collapsed, the field becomes an icon that reopens it, unless a nav item already is the search page.
+function SidebarSearch({ search, iconWhenCollapsed, onExpand }: { search: QuickSearch; iconWhenCollapsed: boolean; onExpand: () => void }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className={`border-b border-line p-2 ${iconWhenCollapsed ? "" : "md:collapsed:hidden"}`}>
+      <form
+        role="search"
+        aria-label="Quick search"
+        className="md:collapsed:hidden"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const q = input.current?.value.trim() ?? "";
+          if (q) router.push(`${search.href}?q=${encodeURIComponent(q)}`);
+        }}
+      >
+        <label htmlFor="nav-q" className="sr-only">Find a patient</label>
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" />
+          <input
+            ref={input}
+            id="nav-q"
+            type="search"
+            autoComplete="off"
+            placeholder={search.hint}
+            className="min-h-11 w-full rounded-md border border-line-strong bg-raised pr-2 pl-8 text-sm text-ink placeholder:text-muted"
+          />
+        </div>
+      </form>
+      <button
+        type="button"
+        onClick={() => {
+          onExpand();
+          requestAnimationFrame(() => input.current?.focus());
+        }}
+        className="group relative hidden min-h-11 w-full place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink md:collapsed:grid"
+      >
+        <Search aria-hidden className="size-5" />
+        <span className={LABEL}>Find a patient</span>
+      </button>
+    </div>
+  );
+}
+
+const RECENT_EVENT = "nimmi:recent";
+
+function readStoredRecent() {
+  try {
+    return localStorage.getItem(RECENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberPatient(entry: RecentPatient) {
+  store(RECENT_KEY, JSON.stringify(pushRecent(readRecent(readStoredRecent()), entry)));
+  dispatchEvent(new Event(RECENT_EVENT));
+}
+
+function RecentlyViewed({ base, onNavigate }: { base: string; onNavigate: () => void }) {
+  const raw = useSyncExternalStore(
+    (notify) => {
+      addEventListener(RECENT_EVENT, notify);
+      addEventListener("storage", notify);
+      return () => {
+        removeEventListener(RECENT_EVENT, notify);
+        removeEventListener("storage", notify);
+      };
+    },
+    readStoredRecent,
+    () => null,
+  );
+
+  // Only links into this role's own pages: a shared demo browser may hold another role's list.
+  const recent = readRecent(raw).filter((e) => e.href.startsWith(`${base}/`));
+  if (recent.length === 0) return null;
+  return (
+    <section aria-labelledby="recent-heading" className="mt-4 border-t border-line pt-3 md:collapsed:hidden">
+      <h2 id="recent-heading" className="flex items-center gap-2 px-3 pb-1 text-xs font-bold text-muted">
+        <History aria-hidden className="size-3.5" />
+        Recently viewed
+      </h2>
+      <ul>
+        {recent.map((e) => (
+          <li key={e.href}>
+            <Link href={e.href} onClick={onNavigate} className="flex min-h-11 items-center truncate rounded-md px-3 text-sm text-ink hover:bg-sunken">
+              {e.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// Mounted in the root layout: signing out lands on a public page, so the wipe can't live in the
+// sidebar. The next person at a shared desk never sees who was looked up.
+export function ForgetOnSignOut() {
+  const { isLoaded, isSignedIn } = useAuth();
+  useEffect(() => {
+    if (isLoaded && !isSignedIn) store(RECENT_KEY, null);
+  }, [isLoaded, isSignedIn]);
+  return null;
+}
+
+export function RememberPatient({ name, href }: RecentPatient) {
+  useEffect(() => rememberPatient({ name, href }), [name, href]);
+  return null;
+}
+
 const THEMES = [
-  { value: "light", label: "Light", Icon: Sun },
-  { value: "dark", label: "Dark", Icon: Moon },
-  { value: "system", label: "System", Icon: Monitor },
+  { value: "light", label: "Light theme", Icon: Sun },
+  { value: "dark", label: "Dark theme", Icon: Moon },
+  { value: "system", label: "Match system theme", Icon: Monitor },
 ] as const;
 
-export function ThemeToggle() {
+// Theme choice lives in the account menu so the top bar keeps only the role chip and avatar.
+export function AccountMenu() {
   const current = useHtmlData("theme") ?? "system";
   const choose = (value: string) => {
     if (value === "system") delete document.documentElement.dataset.theme;
@@ -269,19 +421,19 @@ export function ThemeToggle() {
     store("nimmi.theme", value);
   };
   return (
-    <div role="group" aria-label="Theme" className="flex rounded-md border border-line p-0.5">
-      {THEMES.map(({ value, label, Icon }) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={current === value}
-          onClick={() => choose(value)}
-          className="flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded px-2 text-sm text-muted hover:text-ink aria-pressed:bg-sunken aria-pressed:font-bold aria-pressed:text-ink"
-        >
-          <Icon aria-hidden className="size-4" />
-          <span className="max-lg:sr-only">{label}</span>
-        </button>
-      ))}
-    </div>
+    <UserButton appearance={{ elements: { userButtonAvatarBox: { width: "2.75rem", height: "2.75rem" } } }}>
+      <UserButton.MenuItems>
+        {THEMES.map(({ value, label, Icon }) => (
+          <UserButton.Action
+            key={value}
+            label={current === value ? `${label} (on)` : label}
+            labelIcon={current === value ? <Check className="size-4" /> : <Icon className="size-4" />}
+            onClick={() => choose(value)}
+          />
+        ))}
+        <UserButton.Action label="manageAccount" />
+        <UserButton.Action label="signOut" />
+      </UserButton.MenuItems>
+    </UserButton>
   );
 }

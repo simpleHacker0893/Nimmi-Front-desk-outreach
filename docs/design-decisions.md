@@ -140,6 +140,31 @@ The human approved `handoffs/NIM-1/02-design.md`, `03-ux.md` and `05-data.md`, a
 | D56 | **`/demo` page**: a dedicated page to try every role account (one-click sign-in cards plus credentials guidance, with no passwords on the page). |
 | D57 | **Documentation**: README rewritten with screenshots (landing, each role, privacy proof), setup, architecture, guardrails, and testing. |
 
+## Round 9: care flow (2026-11-29)
+
+Built in NIM-1 (`handoffs/NIM-1/build-plan.md`). Terms in `CONTEXT.md`. 🟡 = the founder has not yet confirmed the detail.
+
+| # | Topic | Status | Decision |
+|---|-------|--------|----------|
+| D58 | Visit flow | 🟡 | A receptionist or nurse registers a patient (name, date of birth or estimated age, sex, phone, optional national ID and SHA number) and opens a **visit**. Before creating a patient, matches on phone plus a similar name are shown, so an existing patient is reused. The nurse records **triage** (complaint, vitals). Nimmi suggests emergency, priority or queue from a proof-of-concept rule; this is **not** a validated scale (Kenya has no national adult standard), so it replaces D12's South African Triage Scale for the proof of concept. The nurse confirms or overrides, and becomes the assigned nurse. The nurse assigns a doctor; the visit appears on that doctor's "Waiting to see me" list, most urgent first. |
+| D59 | Doctor report | ✅ | One per result, written by the assigned doctor: a plain-language **patient summary** and a **clinical note**. The patient summary is released with the result: the patient sees it only once the result is released to them, and only together with the value behind the result code (D30). The summary can never leak a result the value itself would protect. |
+| D60 | Who sees report content | ✅ | The assigned doctor and nurse, or a doctor or nurse with an access grant (read-only). Reception and accounts never see report content; the lab sees none of it; a nurse sees it only for assigned or granted patients. |
+| D61 | Prescriptions | 🟡 | **Medication lines** (drug, strength, dose, frequency, duration, plain instructions) chosen from a small synthetic hospital formulary with synthetic prices. The assigned nurse marks "counselled / first dose given". The patient sees "My medicines". Accounts sees that a prescription exists, its line count and its price, never the drug names: a drug can reveal a diagnosis (ARVs, TB drugs). No pharmacy role in phase 1 (phase 2). Prescribing opens a pharmacy referral. |
+| D62 | Referral | ✅ | The assigned doctor refers a visit to a **department**: lab (which also creates lab tests at "ordered"), pharmacy, radiology, physiotherapy, specialist clinic, nutrition, counselling. Status pending → seen → done, moved by the assigned doctor or nurse. The referral note is clinical. |
+| D63 | Visit bill and checkout | 🟡 | **Visit bill** = consultation fee (synthetic KES 1,000) + lab tests + prescriptions, less tests already paid at the lab desk. Accounts sees "Visits to clear" and marks a bill paid (M-Pesa, cash, SHA, insurance) or waived; clearing also marks still-unpaid tests paid. Checkout is blocked until the bill is paid or waived. This moves the consultation fee from before triage (D17, `journeys/outpatient.md`) to the end of the visit for the walk-in flow. |
+| D64 | Visit outcome | ✅ | At checkout: discharged home, admitted, referred out, deceased. Only the patient's doctor or nurse can record "Deceased"; it is shown as "Deceased" in plain, respectful type, never "RIP" or a symbol. A receptionist, the assigned nurse or the assigned doctor may check out. |
+| D65 | Access grants (amends ADR 0002) | 🟡 | The read rule becomes "assigned **or** holds an active access grant". A grant names a patient, a staff member, a reason, when it was granted, when it expires and when it was revoked. The patient or the patient's assigned doctor grants it. A grant is read-only: it never lets anyone act (move a test, prescribe, refer, check out). The patient sees who has access, can revoke it, and sees "who viewed my record" from the access log. Staff without a grant keep the masked, status-only view. Still no admin role that sees patient data (D27): a grant is the only way in besides an assignment. See `adr/0002-need-to-know-access.md`. |
+| D66 | Seed | 🟡 | About 122 synthetic patients, new test types common in Kenya (for example TSH), visits at every stage, doctor reports and prescriptions on about 40% of released results, and access grants for Baraka Otieno (34). |
+
+### Open questions (round 9)
+
+- Consultation fee: is KES 1,000 right for the pilot hospital?
+- May a nurse grant access, or only the patient and the assigned doctor?
+- Default grant length: 30 days is proposed. Today a grant with no expiry date never expires.
+- May reception see which departments a visit was referred to? Currently no: "counselling", for example, can reveal a diagnosis.
+- When does the pharmacy role arrive (phase 2 is assumed)?
+- ADR 0002 asks staff to re-enter their password before granted notes open; the proof of concept does not. Keep or drop that rule?
+
 ## Research findings that constrain the design
 
 Source: `research/kenya-context.md` (2026-11-28). Items marked [U] there are unverified.

@@ -13,13 +13,18 @@ import { join } from "node:path";
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "../lib/generated/prisma/client";
 import type {
+  BillStatus,
   ClinicianRole,
+  Department,
   PaymentMethod,
+  ReferralStatus,
   Role,
   Sex,
   TestStep,
+  TriageCategory,
   VisitType,
 } from "../lib/generated/prisma/enums";
+import { FORMULARY, suggestTriage, visitBill, visitStage, type VisitOutcome } from "../lib/care";
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness
@@ -82,7 +87,13 @@ const TEST_TYPES: TypeDef[] = [
   { canonicalName: "HIV test", aliases: ["HIV"], specimen: "Blood", tatMinutes: 60, sensitive: true, priceKes: 500 },
   { canonicalName: "Pregnancy test", aliases: ["PDT", "UPT"], specimen: "Urine", tatMinutes: 30, sensitive: true, priceKes: 300 },
   { canonicalName: "Blood culture", aliases: ["BC"], specimen: "Blood", tatMinutes: 4320, sensitive: false, priceKes: 4500 },
+  { canonicalName: "Thyroid function (TSH)", aliases: ["TSH", "TFTs", "thyroid test"], specimen: "Blood (serum)", tatMinutes: 1440, sensitive: false, priceKes: 2500 },
+  // Sensitive like HIV: a positive result needs counselling and family screening before the patient reads it.
+  { canonicalName: "Hepatitis B surface antigen", aliases: ["HBsAg", "Hep B"], specimen: "Blood (serum)", tatMinutes: 60, sensitive: true, priceKes: 800 },
+  { canonicalName: "H. pylori stool antigen", aliases: ["H. pylori", "HPSA"], specimen: "Stool", tatMinutes: 60, sensitive: false, priceKes: 1200 },
+  { canonicalName: "Typhoid (Salmonella antigen)", aliases: ["Typhoid", "SAT", "Salmonella stool antigen"], specimen: "Stool", tatMinutes: 60, sensitive: false, priceKes: 1000 },
 ];
+const NEW_TYPES = TEST_TYPES.slice(13).map((t) => t.canonicalName);
 const typeByName = new Map(TEST_TYPES.map((t) => [t.canonicalName, t]));
 const ROUTINE_SHORT = TEST_TYPES.filter((t) => !t.sensitive && t.tatMinutes <= 240).map((t) => t.canonicalName);
 const ROUTINE_ANY = TEST_TYPES.filter((t) => !t.sensitive).map((t) => t.canonicalName);
@@ -97,12 +108,9 @@ function resultFor(name: string, force?: "H" | "L" | "N") {
     if (force === "N") v = between(refLo ?? refHi * 0.5, refHi);
     return { value: v.toFixed(dp), unit, referenceLow: refLo, referenceHigh: refHi };
   };
-  const text = (options: string[]) => ({
-    value: force === "H" ? options[1] : options[rand() < 0.75 ? 0 : 1],
-    unit: null,
-    referenceLow: null,
-    referenceHigh: null,
-  });
+  const options = TEXT_RESULTS[name];
+  if (options)
+    return { value: force === "H" ? options[1] : options[rand() < 0.75 ? 0 : 1], unit: null, referenceLow: null, referenceHigh: null };
   switch (name) {
     case "Full blood count": return num(8, 17, 12, 17, "g/dL (Hb)");
     case "Malaria (blood slide)": return text(["No malaria parasites seen", "P. falciparum seen (+)"]);
@@ -112,20 +120,128 @@ function resultFor(name: string, force?: "H" | "L" | "N") {
     case "Urea, electrolytes & creatinine": return num(50, 300, 62, 115, "µmol/L (creatinine)", 0);
     case "Liver function tests": return num(10, 150, 7, 56, "U/L (ALT)", 0);
     case "Lipid profile": return num(3, 7.5, null, 5.2, "mmol/L (total cholesterol)");
-    case "Urinalysis": return text(["Protein nil, glucose nil, leucocytes nil", "Protein +, leucocytes ++, nitrites positive"]);
-    case "Stool microscopy": return text(["No ova or cysts seen", "Entamoeba histolytica cysts seen"]);
-    case "HIV test": return text(["Non-reactive", "Reactive"]);
-    case "Pregnancy test": return text(["Negative", "Positive"]);
-    case "Blood culture": return text(["No growth after 72 h", "Staphylococcus aureus isolated"]);
+    case "Thyroid function (TSH)": return num(0.1, 8, 0.4, 4.0, "mIU/L", 2);
     default: throw new Error(`no result generator for ${name}`);
   }
 }
 
+/** Qualitative results: [normal, abnormal]. */
+const TEXT_RESULTS: Record<string, [string, string]> = {
+  "Malaria (blood slide)": ["No malaria parasites seen", "P. falciparum seen (+)"],
+  "Malaria rapid test": ["Negative", "Positive (P. falciparum)"],
+  Urinalysis: ["Protein nil, glucose nil, leucocytes nil", "Protein +, leucocytes ++, nitrites positive"],
+  "Stool microscopy": ["No ova or cysts seen", "Entamoeba histolytica cysts seen"],
+  "HIV test": ["Non-reactive", "Reactive"],
+  "Pregnancy test": ["Negative", "Positive"],
+  "Blood culture": ["No growth after 72 h", "Staphylococcus aureus isolated"],
+  "Hepatitis B surface antigen": ["Non-reactive", "Reactive"],
+  "H. pylori stool antigen": ["Negative", "Positive"],
+  "Typhoid (Salmonella antigen)": ["Negative", "Positive"],
+};
+
+function resultFlag(name: string, value: string, lo: number | null, hi: number | null): "N" | "H" | "L" {
+  if (TEXT_RESULTS[name]) return value === TEXT_RESULTS[name][1] ? "H" : "N";
+  const n = Number(value);
+  return hi !== null && n > hi ? "H" : lo !== null && n < lo ? "L" : "N";
+}
+
 // ---------------------------------------------------------------------------
-// Patients (40, synthetic Kenyan names across communities in the pilot hospital's catchment)
+// Doctor reports and medicines per result. {v} = value with its unit. Drugs come from lib/care.ts FORMULARY.
+// ---------------------------------------------------------------------------
+type Plan = { summary: string; note: string; drugs?: string[] };
+const NO_MALARIA: Plan = { summary: "No malaria was found in your blood. Take paracetamol for the fever and come back if it lasts more than 3 days.", note: "Malaria: neg. Fever ?viral. PCM, r/v if persists > 72 h.", drugs: ["Paracetamol"] };
+const MALARIA: Plan = { summary: "You have malaria. Take the malaria tablets with food for 3 days, finish them all, and use paracetamol for the fever.", note: "Malaria: P. falciparum +. Uncomplicated malaria. AL 4 tabs BD x3/7 + PCM.", drugs: ["Artemether-lumefantrine", "Paracetamol"] };
+const CARE: Record<string, Partial<Record<"N" | "H" | "L", Plan>>> = {
+  "Full blood count": {
+    N: { summary: "Your blood count is normal (haemoglobin {v}).", note: "FBC: Hb {v}, WNL." },
+    L: { summary: "Your blood level is low (haemoglobin {v}). Take the iron tablet once a day and eat beans, green vegetables and liver. We will check it again in 4 weeks.", note: "FBC: Hb {v} (L). ?IDA. FeSO4 + folate, repeat FBC 4/52.", drugs: ["Ferrous sulphate + folic acid"] },
+    H: { summary: "Your haemoglobin is a little high ({v}). Drink more water and we will repeat the test.", note: "FBC: Hb {v} (H). ?haemoconcentration. Oral fluids, repeat FBC." },
+  },
+  "Malaria (blood slide)": { N: NO_MALARIA, H: MALARIA },
+  "Malaria rapid test": { N: NO_MALARIA, H: MALARIA },
+  "Random blood sugar": {
+    N: { summary: "Your blood sugar is normal ({v}).", note: "RBS {v}, WNL." },
+    H: { summary: "Your blood sugar is high ({v}). Take the sugar tablet with breakfast and supper, cut down on sugary drinks, and we will do a 3-month sugar test (HbA1c).", note: "RBS {v} (H). ?T2DM. Metformin 500 mg BD, HbA1c, diet advice, r/v 2/52.", drugs: ["Metformin"] },
+    L: { summary: "Your blood sugar was low ({v}). Eat regular meals and always carry something sweet.", note: "RBS {v} (L). Hypoglycaemia, corrected orally. Regular meals, r/v." },
+  },
+  HbA1c: {
+    N: { summary: "Your 3-month sugar level is normal ({v}).", note: "HbA1c {v}, non-diabetic range." },
+    H: { summary: "Your 3-month sugar level is high ({v}), which means diabetes. Take the sugar tablet with breakfast and supper and we will see you again in 4 weeks.", note: "HbA1c {v} (H). T2DM. Metformin 500 mg BD, lifestyle, r/v 4/52.", drugs: ["Metformin"] },
+  },
+  "Urea, electrolytes & creatinine": {
+    N: { summary: "Your kidney test is normal (creatinine {v}).", note: "UECs: creat {v}, WNL." },
+    H: { summary: "Your kidney test is higher than normal (creatinine {v}). Drink enough water, avoid pain killers like ibuprofen, and we will repeat it.", note: "UECs: creat {v} (H). ?AKI vs CKD. Hydrate, avoid NSAIDs, repeat UECs 48 h." },
+  },
+  "Liver function tests": {
+    N: { summary: "Your liver test is normal (ALT {v}).", note: "LFTs: ALT {v}, WNL." },
+    H: { summary: "Your liver test is raised (ALT {v}). Avoid alcohol and herbal medicines, and we will repeat the test in 2 weeks.", note: "LFTs: ALT {v} (H). ?hepatitis. Stop EtOH/herbals, HBsAg, repeat LFTs 2/52." },
+  },
+  "Lipid profile": {
+    N: { summary: "Your cholesterol is normal ({v}).", note: "Lipids: TC {v}, WNL." },
+    H: { summary: "Your cholesterol is high ({v}). Take the cholesterol tablet at night, eat less fried food, and walk 30 minutes a day.", note: "Lipids: TC {v} (H). Atorvastatin 20 mg nocte, lifestyle, repeat 3/12.", drugs: ["Atorvastatin"] },
+  },
+  Urinalysis: {
+    N: { summary: "Your urine test is normal.", note: "U/A: NAD." },
+    H: { summary: "Your urine shows an infection. Take the antibiotic twice a day, finish it, and drink plenty of water.", note: "U/A: prot +, leuc ++, nitrites +. UTI. Cipro 500 mg BD + PCM.", drugs: ["Ciprofloxacin", "Paracetamol"] },
+  },
+  "Stool microscopy": {
+    N: { summary: "No parasites were found in your stool.", note: "Stool O/C: no O/C seen." },
+    H: { summary: "Your stool test found amoeba. Take the tablets three times a day for 5 days with food, avoid alcohol, and drink the rehydration solution.", note: "Stool O/C: E. histolytica cysts. Amoebiasis. Metronidazole 400 mg TDS x5/7 + ORS/zinc.", drugs: ["Metronidazole", "Oral rehydration salts + zinc"] },
+  },
+  "HIV test": {
+    N: { summary: "Your HIV test is negative.", note: "HIV: NR. Post-test counselling done." },
+    H: { summary: "Your HIV test is positive. You will meet a counsellor today, and we will start treatment at the comprehensive care clinic. Treatment works and keeps you well.", note: "HIV: R. Confirmatory test sent, post-test counselling, link to CCC for ART." },
+  },
+  "Pregnancy test": {
+    N: { summary: "Your pregnancy test is negative.", note: "UPT: neg." },
+    H: { summary: "Your pregnancy test is positive. Take the iron and folic acid tablet daily and book your first antenatal visit.", note: "UPT: pos. FeSO4/folate, book ANC, obstetric USS.", drugs: ["Ferrous sulphate + folic acid"] },
+  },
+  "Blood culture": {
+    N: { summary: "No infection grew in your blood test.", note: "BC: no growth at 72 h." },
+    H: { summary: "Your blood test grew a germ. The ward team is treating it with antibiotics through the drip.", note: "BC: S. aureus isolated. Await sensitivities; IV abx per ward protocol." },
+  },
+  "Thyroid function (TSH)": {
+    N: { summary: "Your thyroid test is normal (TSH {v}).", note: "TSH {v}, euthyroid." },
+    H: { summary: "Your thyroid gland is underactive (TSH {v}). Take the thyroid tablet every morning before breakfast, and we will repeat the test in 6 weeks.", note: "TSH {v} (H). Primary hypothyroidism. Levothyroxine 50 mcg OD, repeat TFTs 6/52.", drugs: ["Levothyroxine"] },
+    L: { summary: "Your thyroid gland may be overactive (TSH {v}). We are booking you at the specialist clinic.", note: "TSH {v} (L). ?hyperthyroidism. FT4, refer MOPC." },
+  },
+  "Hepatitis B surface antigen": {
+    N: { summary: "Your hepatitis B test is negative.", note: "HBsAg: NR. Offer HBV vaccination." },
+    H: { summary: "Your hepatitis B test is positive. You will see a counsellor and the liver clinic, and your family should be tested too.", note: "HBsAg: R. LFTs, HBV DNA, refer liver clinic, contact screening." },
+  },
+  "H. pylori stool antigen": {
+    N: { summary: "No H. pylori germ was found. Take the stomach capsule before meals for 2 weeks.", note: "H. pylori SAg: neg. Dyspepsia. PPI x14/7.", drugs: ["Omeprazole"] },
+    H: { summary: "Your stomach has the H. pylori germ, which causes ulcers. Take all the tablets for 14 days and avoid alcohol.", note: "H. pylori SAg: pos. Eradication: omeprazole + amoxicillin + metronidazole x14/7.", drugs: ["Omeprazole", "Amoxicillin", "Metronidazole"] },
+  },
+  "Typhoid (Salmonella antigen)": {
+    N: { summary: "Your typhoid test is negative. Take paracetamol for the fever.", note: "Salmonella SAg: neg. ?viral. PCM, r/v if persists.", drugs: ["Paracetamol"] },
+    H: { summary: "You have typhoid. Take the antibiotic twice a day for 7 days, finish it, and wash your hands well before eating.", note: "Salmonella SAg: pos. Typhoid fever. Cipro 500 mg BD x7/7 + PCM.", drugs: ["Ciprofloxacin", "Paracetamol"] },
+  },
+};
+/** [dose, frequency, duration, plain-English instructions] */
+const DOSING: Record<string, [string, string, string, string]> = {
+  "Artemether-lumefantrine": ["4 tablets", "twice a day", "3 days", "Take with food or milk. Finish all the tablets."],
+  Amoxicillin: ["2 capsules (1 g)", "twice a day", "14 days", "Finish the course even if you feel better."],
+  Paracetamol: ["2 tablets", "three times a day", "3 days", "For fever or pain. No more than 8 tablets in a day."],
+  Metformin: ["1 tablet", "twice a day", "30 days", "Take with breakfast and supper."],
+  Atorvastatin: ["1 tablet", "once at night", "30 days", "Take at bedtime."],
+  Omeprazole: ["1 capsule", "twice a day", "14 days", "Take 30 minutes before breakfast and supper."],
+  Ciprofloxacin: ["1 tablet", "twice a day", "7 days", "Drink plenty of water. Do not take with milk."],
+  Metronidazole: ["1 tablet", "three times a day", "5 days", "Take after food. No alcohol during the course and for 2 days after."],
+  "Oral rehydration salts + zinc": ["1 ORS sachet after each loose stool; 1 zinc tablet", "zinc once a day", "10 days", "Mix each sachet in 1 litre of clean water."],
+  "Ferrous sulphate + folic acid": ["1 tablet", "once a day", "30 days", "Take with orange juice, not with tea."],
+  Levothyroxine: ["1 tablet", "once every morning", "30 days", "Take on an empty stomach, 30 minutes before breakfast."],
+};
+
+// ---------------------------------------------------------------------------
+// Patients (~100, synthetic Kenyan names across communities in the pilot hospital's catchment)
 // ---------------------------------------------------------------------------
 type Pool = "openOut" | "inpatient" | "emergency" | "endedToday" | "endedPast";
-type PatientDef = { name: string; sex: Sex; age: number; pool: Pool; noNationalId?: boolean };
+type Stage = "registered" | "triaged" | "with_doctor" | "awaiting_payment" | "ready_to_leave";
+type PatientDef = {
+  name: string; sex: Sex; age: number; pool: Pool; noNationalId?: boolean;
+  stage?: Stage; outcome?: VisitOutcome; type?: VisitType; complaint?: number; // care-flow fixtures (102+)
+};
 const PATIENTS: PatientDef[] = [
   { name: "Baraka Otieno", sex: "male", age: 34, pool: "openOut" }, // 0: PRD journey 1, demo patient
   { name: "Baraka Otieno", sex: "male", age: 61, pool: "inpatient" }, // 1: same-name pair
@@ -167,6 +283,70 @@ const PATIENTS: PatientDef[] = [
   { name: "Hodan Abdi Farah", sex: "female", age: 32, pool: "openOut" },
   { name: "Jaswinder Singh Rayat", sex: "male", age: 46, pool: "endedToday" },
   { name: "Muthoni Wanjiku Ndegwa", sex: "female", age: 1, pool: "openOut", noNationalId: true },
+  // 40+: appended so the first 40 keep their PRNG draws (same codes, phones and IDs as before).
+  // Same-name pairs (avoiding "Kamau", which is the demo doctor's name):
+  { name: "John Kariuki", sex: "male", age: 42, pool: "openOut" },
+  { name: "John Kariuki", sex: "male", age: 67, pool: "inpatient" },
+  { name: "Mary Wanjiku", sex: "female", age: 35, pool: "openOut" },
+  { name: "Mary Wanjiku", sex: "female", age: 58, pool: "endedPast" },
+  { name: "Gurpreet Singh", sex: "male", age: 29, pool: "openOut" },
+  { name: "Gurpreet Singh", sex: "male", age: 74, pool: "endedToday" },
+  { name: "Mohamed Hassan", sex: "male", age: 51, pool: "emergency" },
+  { name: "Mohamed Hassan", sex: "male", age: 8, pool: "openOut" },
+  { name: "Njeri Wambugu", sex: "female", age: 0, pool: "openOut" },
+  { name: "Gathoni Muriuki", sex: "female", age: 90, pool: "inpatient" },
+  { name: "Kinyanjui Ngugi", sex: "male", age: 56, pool: "endedPast" },
+  { name: "Wairimu Nduta Kimani", sex: "female", age: 33, pool: "openOut" },
+  { name: "Mugo Kahara", sex: "male", age: 71, pool: "endedToday" },
+  { name: "Odhiambo Okoth", sex: "male", age: 40, pool: "openOut" },
+  { name: "Anyango Auma", sex: "female", age: 19, pool: "openOut" },
+  { name: "Ochieng Owino", sex: "male", age: 63, pool: "inpatient" },
+  { name: "Adongo Akoth", sex: "female", age: 6, pool: "openOut" },
+  { name: "Onyango Opiyo", sex: "male", age: 28, pool: "emergency" },
+  { name: "Wanyama Masinde", sex: "male", age: 47, pool: "endedPast" },
+  { name: "Nekesa Naliaka", sex: "female", age: 34, pool: "openOut" },
+  { name: "Shikuku Mukhwana", sex: "male", age: 52, pool: "endedToday" },
+  { name: "Khisa Nasimiyu", sex: "female", age: 17, pool: "openOut" },
+  { name: "Kipkemoi Langat", sex: "male", age: 38, pool: "openOut" },
+  { name: "Chepkoech Rotich", sex: "female", age: 26, pool: "inpatient" },
+  { name: "Kiplagat Korir", sex: "male", age: 81, pool: "inpatient" },
+  { name: "Jepchirchir Koech", sex: "female", age: 44, pool: "endedPast" },
+  { name: "Kibet Cheruiyot", sex: "male", age: 3, pool: "openOut" },
+  { name: "Mutua Musyoki", sex: "male", age: 60, pool: "endedPast" },
+  { name: "Kanini Mbithe", sex: "female", age: 21, pool: "openOut" },
+  { name: "Muli Kyalo", sex: "male", age: 33, pool: "emergency" },
+  { name: "Ndinda Wambua", sex: "female", age: 70, pool: "inpatient" },
+  { name: "Nyakundi Ombati", sex: "male", age: 49, pool: "openOut" },
+  { name: "Kwamboka Bosibori", sex: "female", age: 37, pool: "endedToday" },
+  { name: "Onchari Mogaka", sex: "male", age: 14, pool: "openOut" },
+  { name: "Mutethia Kinoti", sex: "male", age: 55, pool: "inpatient" },
+  { name: "Kagwiria Nkatha", sex: "female", age: 31, pool: "openOut" },
+  { name: "Muriungi Mwiti", sex: "male", age: 66, pool: "endedPast" },
+  { name: "Charo Katana", sex: "male", age: 45, pool: "openOut" },
+  { name: "Sidi Kahindi", sex: "female", age: 28, pool: "endedToday" },
+  { name: "Baya Ngala", sex: "male", age: 2, pool: "openOut" },
+  { name: "Rehema Kache", sex: "female", age: 59, pool: "inpatient" },
+  { name: "Ahmed Abdirahman Ali", sex: "male", age: 36, pool: "openOut" },
+  { name: "Amina Yusuf Ibrahim", sex: "female", age: 24, pool: "endedPast" },
+  { name: "Farah Omar Abdi", sex: "male", age: 77, pool: "inpatient" },
+  { name: "Sahra Mohamud Aden", sex: "female", age: 11, pool: "openOut" },
+  { name: "Parsimei Lemayian", sex: "male", age: 41, pool: "endedToday" },
+  { name: "Naserian Sintamei", sex: "female", age: 23, pool: "openOut" },
+  { name: "Sankale Meitamei", sex: "male", age: 58, pool: "inpatient" },
+  { name: "Nashipae Resian", sex: "female", age: 30, pool: "emergency" },
+  { name: "Manjit Kaur Sohal", sex: "female", age: 63, pool: "endedPast" },
+  { name: "Harjit Singh Kalsi", sex: "male", age: 82, pool: "inpatient" },
+  { name: "Navneet Kaur Dhillon", sex: "female", age: 7, pool: "openOut" },
+  { name: "Amarjit Singh Ghataure", sex: "male", age: 54, pool: "openOut" },
+  { name: "Priya Shah", sex: "female", age: 39, pool: "endedPast" },
+  { name: "Rakesh Patel", sex: "male", age: 61, pool: "openOut" },
+  { name: "Kuldip Singh Hayer", sex: "male", age: 48, pool: "emergency" },
+  { name: "Brian Kiprono", sex: "male", age: 25, pool: "openOut" },
+  { name: "Grace Atieno Oduor", sex: "female", age: 50, pool: "endedPast" },
+  { name: "Kevin Wafula Wekesa", sex: "male", age: 18, pool: "endedToday" },
+  { name: "Esther Nyambura Gichuru", sex: "female", age: 86, pool: "inpatient" },
+  { name: "Daniel Kilonzo", sex: "male", age: 44, pool: "openOut" },
+  { name: "Caroline Moraa", sex: "female", age: 27, pool: "endedToday" },
 ];
 const REVOKED_CODE_PATIENT = 35;
 
@@ -194,7 +374,7 @@ function buildPatients() {
       dateOfBirth: dob,
       sex: p.sex,
       phone: unique(() => (i % 6 === 5 ? `+2541${digits(8)}` : `+2547${digits(8)}`)),
-      nationalId: p.noNationalId ? null : unique(() => `${intBetween(2, 3)}${digits(7)}`),
+      nationalId: p.noNationalId || p.age < 18 ? null : unique(() => `${intBetween(2, 3)}${digits(7)}`),
       shaNumber: i % 4 === 3 || i === 1 ? null : unique(() => `SHA${digits(8)}`), // [assumption] format unverified
       patientCode: unique(() => `NMK-${code4()}-${code4()}`),
       patientCodeRevokedAt: i === REVOKED_CODE_PATIENT ? ago(2 * 1440) : null,
@@ -248,44 +428,44 @@ function buildSpecs(): Spec[] {
     Array.from({ length: count }, () => ({ kind: "ok" as Kind, ...s }));
   return [
     ...pinned,
-    // ordered 12
-    ...n(8, { step: "ordered" }),
-    ...n(3, { step: "ordered", kind: "old" }),
-    ...n(1, { step: "ordered", kind: "missing" }),
-    // paid 14 (2 pinned)
-    ...n(5, { step: "paid" }),
-    ...n(1, { step: "paid", sensitive: true }),
-    ...n(3, { step: "paid", kind: "old" }),
-    ...n(3, { step: "paid", kind: "missing" }),
-    // sample_collected 12
-    ...n(8, { step: "sample_collected" }),
-    ...n(1, { step: "sample_collected", recollected: true }),
-    ...n(3, { step: "sample_collected", kind: "old" }),
-    // in_analysis 16 (3 pinned)
-    ...n(7, { step: "in_analysis" }),
-    ...n(1, { step: "in_analysis", sensitive: true }),
-    ...n(1, { step: "in_analysis", recollected: true }),
+    // ordered 30
+    ...n(22, { step: "ordered" }),
+    ...n(6, { step: "ordered", kind: "old" }),
+    ...n(2, { step: "ordered", kind: "missing" }),
+    // paid 34 (2 pinned)
+    ...n(14, { step: "paid" }),
+    ...n(3, { step: "paid", sensitive: true }),
+    ...n(7, { step: "paid", kind: "old" }),
+    ...n(8, { step: "paid", kind: "missing" }),
+    // sample_collected 30
+    ...n(21, { step: "sample_collected" }),
+    ...n(2, { step: "sample_collected", recollected: true }),
+    ...n(7, { step: "sample_collected", kind: "old" }),
+    // in_analysis 40 (3 pinned)
+    ...n(23, { step: "in_analysis" }),
+    ...n(3, { step: "in_analysis", sensitive: true }),
+    ...n(2, { step: "in_analysis", recollected: true }),
     ...n(1, { step: "in_analysis", type: "Blood culture", patient: 10, sinceCollected: 20 * 60 }),
-    ...n(3, { step: "in_analysis", kind: "old" }),
-    // sent_back 6
-    ...n(3, { step: "sent_back" }),
-    ...n(1, { step: "sent_back", fromPaid: true }),
-    ...n(1, { step: "sent_back", kind: "old" }),
-    ...n(1, { step: "sent_back", kind: "missing" }),
-    // released_to_doctor 22 (3 pinned)
-    ...n(15, { step: "released_to_doctor" }),
-    ...n(1, { step: "released_to_doctor", sensitive: true }),
-    ...n(1, { step: "released_to_doctor", sensitive: true, kind: "past" }), // D39: doctor-only flag after 24 h
-    ...n(2, { step: "released_to_doctor", kind: "past" }), // routine, waiting > 24 h
-    // released_to_patient 30 (4 pinned)
-    ...n(12, { step: "released_to_patient" }),
-    ...n(10, { step: "released_to_patient", kind: "past" }),
-    ...n(1, { step: "released_to_patient", sensitive: true }),
-    ...n(1, { step: "released_to_patient", sensitive: true, kind: "past" }),
-    ...n(2, { step: "released_to_patient", recollected: true }),
-    // cancelled 8 (2 on visits that have ended: cancelled is never missing)
-    ...n(4, { step: "cancelled" }),
-    ...n(2, { step: "cancelled", fromPaid: true }),
+    ...n(8, { step: "in_analysis", kind: "old" }),
+    // sent_back 14
+    ...n(7, { step: "sent_back" }),
+    ...n(3, { step: "sent_back", fromPaid: true }),
+    ...n(2, { step: "sent_back", kind: "old" }),
+    ...n(2, { step: "sent_back", kind: "missing" }),
+    // released_to_doctor 55 (3 pinned)
+    ...n(40, { step: "released_to_doctor" }),
+    ...n(4, { step: "released_to_doctor", sensitive: true }),
+    ...n(2, { step: "released_to_doctor", sensitive: true, kind: "past" }), // D39: doctor-only flag after 24 h
+    ...n(6, { step: "released_to_doctor", kind: "past" }), // routine, waiting > 24 h
+    // released_to_patient 80 (4 pinned)
+    ...n(34, { step: "released_to_patient" }),
+    ...n(30, { step: "released_to_patient", kind: "past" }),
+    ...n(4, { step: "released_to_patient", sensitive: true }),
+    ...n(3, { step: "released_to_patient", sensitive: true, kind: "past" }),
+    ...n(5, { step: "released_to_patient", recollected: true }),
+    // cancelled 18 (2 on visits that have ended: cancelled is never missing)
+    ...n(10, { step: "cancelled" }),
+    ...n(6, { step: "cancelled", fromPaid: true }),
     ...n(1, { step: "cancelled", patient: 16 }),
     ...n(1, { step: "cancelled", fromPaid: true, patient: 19 }),
   ];
@@ -302,14 +482,20 @@ type EventRow = { id: string; labTestId: string; fromStep: TestStep | null; toSt
 
 function main_build() {
   const patients = buildPatients();
+  // The demo doctor and nurse each carry a realistic list (~20 patients); the rest go to synthetic
+  // clinicians who have no Clerk account (the app shows them as "Doctor").
+  const otherDoctors = ["user_seed_doctor_2", "user_seed_doctor_3", "user_seed_doctor_4"];
+  const nurses = [pick(staff.nurse, 0, "nurse"), "user_seed_nurse_2", "user_seed_nurse_3"];
+  let nurseTurn = 0;
   const visits: VisitRow[] = patients.map((p, i) => {
     const def = PATIENTS[i];
     const type: VisitType = def.pool === "inpatient" ? "inpatient" : def.pool === "emergency" ? "emergency" : "outpatient";
     const needsNurse = type !== "outpatient" || i % 3 === 0;
     return {
       id: newId("vis"), patientId: p.id, type, startedAt: NOW, endedAt: null, pool: def.pool, patientIndex: i,
-      doctor: pick(staff.doctor, i, "doctor"), // patient 0 (Baraka 34) gets the first doctor (Dr Kamau)
-      nurse: needsNurse ? pick(staff.nurse, i, "nurse") : null,
+      // patient 0 (Baraka 34) gets the first doctor (Dr Kamau)
+      doctor: i < 10 || i % 10 === 0 ? pick(staff.doctor, 0, "doctor") : otherDoctors[i % otherDoctors.length],
+      nurse: needsNurse ? nurses[nurseTurn++ % nurses.length] : null,
       anchorMinutes: 0,
     };
   });
@@ -317,7 +503,10 @@ function main_build() {
   for (const v of visits) pools[v.pool].push(v);
   pools.endedPast.forEach((v, k) => (v.anchorMinutes = [1, 2, 3, 4, 6][k % 5] * 1440 + 120));
   pools.inpatient.forEach((v, k) => (v.anchorMinutes = (1 + (k % 4)) * 1440));
-  const openAll = [...pools.openOut, ...pools.emergency, ...pools.inpatient];
+  // The named demo patients (Baraka x2, Faith x2, Wambui, Kiprotich) keep only their pinned tests.
+  const rrPool = (...ps: Pool[]) => ps.flatMap((p) => pools[p]).filter((v) => v.patientIndex > 5);
+  const openAll = rrPool("openOut", "emergency", "inpatient");
+  const releasedAll = rrPool("openOut", "emergency", "inpatient", "endedToday");
   const rr: Record<string, number> = {};
   const roundRobin = (key: string, list: VisitRow[]) => list[(rr[key] = (rr[key] ?? -1) + 1) % list.length];
 
@@ -333,8 +522,9 @@ function main_build() {
     // 1. visit
     const visit =
       spec.patient !== undefined ? visits[spec.patient]
-      : spec.kind === "missing" ? roundRobin("missing", pools.endedToday)
-      : spec.kind === "past" ? roundRobin("past", pools.endedPast)
+      : spec.kind === "missing" ? roundRobin("missing", rrPool("endedToday"))
+      : spec.kind === "past" ? roundRobin("past", rrPool("endedPast"))
+      : spec.step === "released_to_patient" ? roundRobin("released", releasedAll)
       : roundRobin("open", openAll);
 
     // 2. test type
@@ -570,6 +760,22 @@ async function main() {
   console.log(`  Baraka (34) FBC: in analysis ${Math.floor(minutesSince(fbc.stepEnteredAt))} min, ${Math.floor(minutesSince(fbc.sampleCollectedAt!) - 60)} min over TAT`);
   const revoked = patients.find((p) => p.patientCodeRevokedAt)!;
   console.log(`  Revoked code for the "No patient found" demo: ${revoked.patientCode}`);
+
+  const caseload = (userId: string) => new Set(assignments.filter((a) => a.staffUserId === userId && !a.endedAt).map((a) => a.visitId)).size;
+  console.log(`\nDemo doctor: ${caseload(staff.doctor[0])} patients with an open assignment; demo nurse: ${caseload(staff.nurse[0])}.`);
+
+  // Cheat-sheet for demoing search, taken from the generated rows.
+  const who = (i: number) => `${PATIENTS[i].name} (${PATIENTS[i].age})`;
+  const first2 = (field: "phone" | "nationalId" | "shaNumber", idx: number[]) =>
+    idx.filter((i) => patients[i][field]).slice(0, 2).map((i) => `${patients[i][field]}  -> ${who(i)}`);
+  const namesSeen = (name: string) => PATIENTS.filter((p) => p.name.startsWith(name)).map((p) => `${p.name} (${p.age})`).join(", ");
+  console.log("\nHow to search (synthetic data):");
+  for (const n of ["Baraka Otieno", "Mary Wanjiku", "Gurpreet Singh"]) console.log(`  name   "${n}"  -> ${namesSeen(n)}`);
+  for (const l of first2("phone", [42, 43])) console.log(`  phone  ${l}`);
+  for (const l of first2("nationalId", [40, 41])) console.log(`  ID     ${l}`);
+  for (const l of first2("shaNumber", [46, 44, 45, 0])) console.log(`  SHA    ${l}`);
+  for (const i of [0, 4, 1]) console.log(`  code   ${patients[i].patientCode}  -> ${who(i)}`);
+  console.log(`  code   ${revoked.patientCode}  -> revoked: "No patient found"`);
 
   // append-only trigger proof (nothing is left behind: the failed statement rolls its transaction back)
   const rejected = async (label: string, attempt: () => Promise<unknown>) => {

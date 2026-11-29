@@ -1,13 +1,16 @@
 "use client";
 
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
+import { Button } from "./button";
 
 type Props = {
   title: string;
   children: ReactNode;
   open?: boolean;
   onClose?: () => void;
-  trigger?: { label: ReactNode; className?: string };
+  trigger?: { label: ReactNode; ariaLabel?: string; icon?: LucideIcon };
   action?: (data: FormData) => void | Promise<void>;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -54,9 +57,9 @@ export function Dialog({ title, children, open, onClose, trigger, action, confir
   return (
     <>
       {trigger && (
-        <button type="button" onClick={() => setSelfOpen(true)} className={trigger.className}>
+        <Button variant="secondary" size="sm" icon={trigger.icon} aria-label={trigger.ariaLabel} onClick={() => setSelfOpen(true)}>
           {trigger.label}
-        </button>
+        </Button>
       )}
       <dialog
         ref={ref}
@@ -71,7 +74,7 @@ export function Dialog({ title, children, open, onClose, trigger, action, confir
               <div>{children}</div>
               <div className="flex flex-wrap justify-end gap-3">
                 {cancel}
-                <button type="submit" disabled={confirmDisabled} className={`${BUTTON} bg-accent text-accent-ink hover:brightness-110 disabled:opacity-50`}>{confirmLabel}</button>
+                <Confirm label={confirmLabel} disabled={confirmDisabled} />
               </div>
             </form>
           ) : (
@@ -84,4 +87,10 @@ export function Dialog({ title, children, open, onClose, trigger, action, confir
       </dialog>
     </>
   );
+}
+
+// Pending while the form's action runs, so a second click can't submit twice.
+function Confirm({ label, disabled }: { label: string; disabled?: boolean }) {
+  const { pending } = useFormStatus();
+  return <Button type="submit" pending={pending} disabled={disabled}>{label}</Button>;
 }

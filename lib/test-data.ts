@@ -1,14 +1,14 @@
 import "server-only";
 import { clerkClient } from "@clerk/nextjs/server";
 import { AccessDenied, authorise, getViewer, recordAccess, relationshipTo, requireNeed, requirePatient, type Viewer } from "./access";
-import type { ActionResult, ErrorCode, PatientIdentity, SearchResult, TestCard, WorklistRow } from "./contract";
+import type { ActionResult, ErrorCode, PatientIdentity, PatientRowWithTests, SearchResult, TestCard, WorklistRow } from "./contract";
 import { db } from "./db";
 import type { Prisma } from "./generated/prisma/client";
-import { decide, type Relationship } from "./policy";
+import { CONFIDENTIAL_TEST_NAME, decide, type Need, type Relationship } from "./policy";
 import { toIdentity, toTestCard, type TestRow } from "./projection";
 import { normaliseCode, normalisePhone } from "./search-input";
 import { CODE_MAX_ATTEMPTS, CODE_TTL_MINUTES, codeState, generateCode, hashCode, verifyCode } from "./result-code";
-import { checkMove, computeStatus, type PaymentMethod, type TestStatus, type TestStep } from "./tests";
+import { checkAmend, checkMove, computeStatus, type PaymentMethod, type TestStatus, type TestStep } from "./tests";
 
 // Every patient-data read and write (02-design §3). Each function starts with requireNeed or
 // requirePatient (lib/access.ts), which decide and write the access log. Result values are only
@@ -241,19 +241,122 @@ export async function getPatientTests(patientId: string): Promise<{ patient: Pat
 
 const FLAGGABLE: TestStep[] = ["ordered", "paid", "sent_back", "sample_collected", "in_analysis", "released_to_doctor"];
 
-export async function getWorklist(): Promise<WorklistRow[]> {
-  const viewer = await requireNeed("worklist");
+/** Status-only test lists; an assigned nurse sees the real names of their patients' sensitive tests (D37). */
+async function statusList(
+  need: Need,
+  where: (now: Date) => Prisma.LabTestWhereInput,
+  orderBy: Prisma.LabTestOrderByWithRelationInput = { stepEnteredAt: "asc" },
+): Promise<WorklistRow[]> {
+  const viewer = await requireNeed(need);
   const now = new Date();
   const mine = await assignedPatientIds(viewer);
-  const relFor = (id: string) => (mine.has(id) ? ASSIGNED : NONE); // D37 naming for assigned nurses
-  const tests = await db.labTest.findMany({
-    where: { currentStep: { in: FLAGGABLE }, createdAt: { gte: new Date(now.getTime() - 7 * DAY) } },
-    select: TEST_SELECT,
-  });
+  const relFor = (id: string) => (mine.has(id) ? ASSIGNED : NONE);
+  const tests = await db.labTest.findMany({ where: where(now), select: TEST_SELECT, orderBy });
+  return toRows(viewer, await project(viewer, tests, relFor, now), relFor, now);
+}
+
+const daysAgo = (now: Date, days: number) => new Date(now.getTime() - days * DAY);
+
+// Each list's filter, shared with getSidebarCounts so a badge always matches its list.
+const worklistWhere = (now: Date): Prisma.LabTestWhereInput => ({
+  currentStep: { in: FLAGGABLE },
+  createdAt: { gte: daysAgo(now, 7) },
+});
+const readyWhere = (now: Date): Prisma.LabTestWhereInput => ({
+  currentStep: "released_to_patient",
+  stepEnteredAt: { gte: daysAgo(now, 7) },
+});
+const SENT_BACK_WHERE: Prisma.LabTestWhereInput = { currentStep: "sent_back" };
+
+function benchWhere(tab: "queue" | "verify" | "sent_back", now: Date): Prisma.LabTestWhereInput {
+  if (tab === "queue") return { currentStep: { in: ["paid", "sent_back", "sample_collected", "in_analysis"] } };
+  if (tab === "verify") return { currentStep: "in_analysis" };
+  return { events: { some: { toStep: "sent_back", at: { gte: startOfTodayEAT(now) } } } };
+}
+
+function billingWhere(tab: "waiting" | "paid_today", now: Date): Prisma.LabTestWhereInput {
+  return tab === "waiting"
+    ? { currentStep: "ordered" }
+    : { events: { some: { toStep: "paid", at: { gte: startOfTodayEAT(now) } } } };
+}
+
+type MyPatientsView = "new" | "all" | "collect" | "sensitive";
+function myPatientsWhere(view: MyPatientsView, mine: string[], now: Date): Prisma.LabTestWhereInput {
+  const step: Prisma.LabTestWhereInput =
+    view === "new"
+      ? { currentStep: "released_to_doctor" }
+      : view === "collect"
+        ? { currentStep: { in: ["paid", "sent_back"] } }
+        : view === "sensitive"
+          ? { currentStep: "released_to_doctor", testType: { sensitive: true } }
+          : { createdAt: { gte: daysAgo(now, RECENT_DAYS) } };
+  return { ...step, visit: { patientId: { in: mine } } };
+}
+
+export async function getWorklist(): Promise<WorklistRow[]> {
+  const rows = await statusList("worklist", worklistWhere);
+  return rows.filter((r) => r.status.flag !== "ok").sort(byUrgency);
+}
+
+/** Patients whose visit started today (EAT), latest arrival first, each with that visit's test statuses. */
+export async function getTodaysPatients(): Promise<PatientRowWithTests[]> {
+  const viewer = await requireNeed("worklist");
+  const now = new Date();
+  const today = { startedAt: { gte: startOfTodayEAT(now) } };
+  const mine = await assignedPatientIds(viewer);
+  const relFor = (id: string) => (mine.has(id) ? ASSIGNED : NONE);
+  const [visits, tests] = await Promise.all([
+    db.visit.findMany({ where: today, orderBy: { startedAt: "desc" }, select: { patient: { select: PATIENT_SELECT } } }),
+    db.labTest.findMany({ where: { visit: today }, select: TEST_SELECT, orderBy: { createdAt: "desc" } }),
+  ]);
   const projected = await project(viewer, tests, relFor, now);
-  return toRows(viewer, projected, relFor, now)
-    .filter((r) => r.status.flag !== "ok")
-    .sort(byUrgency);
+  const byPatient = new Map<string, PatientRowWithTests>();
+  for (const { patient } of visits) {
+    if (!byPatient.has(patient.id))
+      byPatient.set(patient.id, { patient: toIdentity(patient, viewer.role, relFor(patient.id), "list", now), tests: [] });
+  }
+  for (const p of projected) byPatient.get(p.patientId)?.tests.push(p.card);
+  return [...byPatient.values()];
+}
+
+/** Released to the patient in the last 7 days, so reception can say "it's on your phone". */
+export async function getReadyForPatient(): Promise<WorklistRow[]> {
+  return statusList("worklist", readyWhere, { stepEnteredAt: "desc" });
+}
+
+/** Sent back and waiting for the sample to be retaken (D38), longest waiting first. */
+export async function getSentBack(): Promise<WorklistRow[]> {
+  return statusList("worklist", () => SENT_BACK_WHERE);
+}
+
+const CLOSED: TestStep[] = ["released_to_patient", "cancelled"];
+
+/** One test type's tests, oldest first: open ones, or everything in the last 30 days. */
+export async function getTestsByType(testTypeId: string, scope: "open" | "all"): Promise<WorklistRow[]> {
+  const rows = await statusList(
+    "byTest",
+    (now) =>
+      scope === "open"
+        ? { testTypeId, currentStep: { notIn: CLOSED } }
+        : { testTypeId, createdAt: { gte: daysAgo(now, RECENT_DAYS) } },
+    { createdAt: "asc" },
+  );
+  // In a list of one type, even a "Confidential test" row names the test (D37), so drop it.
+  return rows.filter((r) => r.testName !== CONFIDENTIAL_TEST_NAME);
+}
+
+/** The browse picker: test types and how many are open. Counts only; sensitive types for the lab alone (D37). */
+export async function listTestTypesPublic(): Promise<
+  { id: string; canonicalName: string; aliases: string[]; openCount: number }[]
+> {
+  const viewer = await requireNeed("byTest");
+  const where = viewer.role === "lab_technician" ? {} : { sensitive: false };
+  const [types, open] = await Promise.all([
+    db.testType.findMany({ where, select: { id: true, canonicalName: true, aliases: true }, orderBy: { canonicalName: "asc" } }),
+    db.labTest.groupBy({ by: ["testTypeId"], where: { currentStep: { notIn: CLOSED } }, _count: { _all: true } }),
+  ]);
+  const counts = new Map(open.map((g) => [g.testTypeId, g._count._all]));
+  return types.map((t) => ({ ...t, openCount: counts.get(t.id) ?? 0 }));
 }
 
 /**
@@ -263,46 +366,98 @@ export async function getWorklist(): Promise<WorklistRow[]> {
 export async function getBench(tab: "queue" | "verify" | "sent_back"): Promise<WorklistRow[]> {
   const viewer = await requireNeed("bench");
   const now = new Date();
-  let where: Prisma.LabTestWhereInput;
-  if (tab === "queue") where = { currentStep: { in: ["paid", "sent_back", "sample_collected", "in_analysis"] } };
-  else if (tab === "verify") where = { currentStep: "in_analysis" };
-  else where = { events: { some: { toStep: "sent_back", at: { gte: startOfTodayEAT(now) } } } };
-  const tests = await db.labTest.findMany({ where, select: TEST_WITH_VALUE_SELECT, orderBy: { stepEnteredAt: "asc" } });
+  const tests = await db.labTest.findMany({
+    where: benchWhere(tab, now),
+    select: TEST_WITH_VALUE_SELECT,
+    orderBy: { stepEnteredAt: "asc" },
+  });
   const projected = await project(viewer, tests, () => NONE, now);
   const rows = toRows(viewer, projected, () => NONE, now);
   return tab === "sent_back" ? rows : rows.sort((a, b) => FLAG_RANK[a.status.flag] - FLAG_RANK[b.status.flag]);
+}
+
+export type LabTestEvent = { fromStep: TestStep | null; toStep: TestStep; actorRole: string; reason: string | null; at: Date };
+
+/** One test on the bench with its full step history, for the lab's detail page. Logged as a value view. */
+export async function getLabTest(labTestId: string): Promise<{ row: WorklistRow; events: LabTestEvent[] } | null> {
+  const viewer = await requireNeed("bench");
+  const now = new Date();
+  const test = await db.labTest.findUnique({ where: { id: labTestId }, select: TEST_WITH_VALUE_SELECT });
+  if (!test) {
+    await recordAccess(viewer, { labTestId, action: "view_value", outcome: "not_found" });
+    return null;
+  }
+  const [row] = toRows(viewer, await project(viewer, [test], () => NONE, now), () => NONE, now);
+  const events = await db.testEvent.findMany({
+    where: { labTestId },
+    orderBy: { at: "asc" },
+    select: { fromStep: true, toStep: true, actorRole: true, reason: true, at: true },
+  });
+  await recordAccess(viewer, { patientId: test.visit.patient.id, labTestId, action: "view_value", outcome: "allowed" });
+  return { row, events };
+}
+
+/** The lab corrects a result that is with the doctor (checkAmend). The step stays; the history records why. */
+export async function amendResult(input: { labTestId: string; value: string; unit?: string; reason: string }): Promise<ActionResult> {
+  const viewer = await getViewer();
+  const test = await db.labTest.findUnique({
+    where: { id: input.labTestId },
+    select: { currentStep: true, visit: { select: { patientId: true } } },
+  });
+  if (!test) {
+    await recordAccess(viewer, { labTestId: input.labTestId, action: "change_step", outcome: "not_found" });
+    return fail("NOT_FOUND", MESSAGES.NOT_FOUND);
+  }
+  const { patientId } = test.visit;
+  const step = test.currentStep;
+  const check = checkAmend({ role: viewer.role, step, value: input.value, reason: input.reason });
+  const done =
+    check.ok &&
+    (await db.$transaction(async (tx) => {
+      const { count } = await tx.labTest.updateMany({
+        where: { id: input.labTestId, currentStep: step },
+        data: { value: input.value.trim(), unit: input.unit?.trim() || null },
+      });
+      if (count === 0) return false;
+      // The reason never holds the value: event reasons can reach roles that may not see values.
+      await tx.testEvent.create({
+        data: {
+          labTestId: input.labTestId,
+          fromStep: step,
+          toStep: step,
+          reason: `Result amended: ${input.reason.trim()}`,
+          actorUserId: viewer.userId,
+          actorRole: viewer.role!,
+        },
+      });
+      return true;
+    }));
+  await recordAccess(viewer, { patientId, labTestId: input.labTestId, action: "change_step", outcome: done ? "allowed" : "denied" });
+  if (!check.ok) return fail(check.error, MESSAGES[check.error]);
+  return done ? { ok: true, data: undefined } : fail("INVALID_TRANSITION", MESSAGES.INVALID_TRANSITION);
 }
 
 /** Accounts: tests waiting for payment (oldest first), or paid today. Name, code, test, price only. */
 export async function getBilling(tab: "waiting" | "paid_today"): Promise<WorklistRow[]> {
   const viewer = await requireNeed("billing");
   const now = new Date();
-  const where: Prisma.LabTestWhereInput =
-    tab === "waiting"
-      ? { currentStep: "ordered" }
-      : { events: { some: { toStep: "paid", at: { gte: startOfTodayEAT(now) } } } };
-  const tests = await db.labTest.findMany({ where, select: TEST_SELECT, orderBy: { stepEnteredAt: "asc" } });
+  const tests = await db.labTest.findMany({ where: billingWhere(tab, now), select: TEST_SELECT, orderBy: { stepEnteredAt: "asc" } });
   const projected = await project(viewer, tests, () => NONE, now);
   return toRows(viewer, projected, () => NONE, now);
 }
 
 /**
  * The viewer's assigned patients' tests (doctor, nurse). new: Released to doctor;
- * collect: Paid or Sent back (nurse sample collection); all: everything in the last 30 days.
+ * collect: Paid or Sent back (nurse sample collection); sensitive: sensitive tests waiting for release (D39);
+ * all: everything in the last 30 days.
  */
-export async function getMyPatients(view: "new" | "all" | "collect"): Promise<WorklistRow[]> {
+export async function getMyPatients(view: MyPatientsView): Promise<WorklistRow[]> {
   const viewer = await requireNeed("myPatients");
   const now = new Date();
   const mine = [...(await assignedPatientIds(viewer))];
   if (mine.length === 0) return [];
-  const step: Prisma.LabTestWhereInput =
-    view === "new"
-      ? { currentStep: "released_to_doctor" }
-      : view === "collect"
-        ? { currentStep: { in: ["paid", "sent_back"] } }
-        : { createdAt: { gte: new Date(now.getTime() - RECENT_DAYS * DAY) } };
   const tests = await db.labTest.findMany({
-    where: { ...step, visit: { patientId: { in: mine } } },
+    where: myPatientsWhere(view, mine, now),
     select: TEST_WITH_VALUE_SELECT,
     orderBy: view === "new" ? { stepEnteredAt: "desc" } : { stepEnteredAt: "asc" },
   });
@@ -311,16 +466,106 @@ export async function getMyPatients(view: "new" | "all" | "collect"): Promise<Wo
   return view === "new" ? rows : rows.sort(byUrgency);
 }
 
+export async function getSensitiveToRelease(): Promise<WorklistRow[]> {
+  return getMyPatients("sensitive");
+}
+
+const FLAG_SELECT = {
+  currentStep: true,
+  stepEnteredAt: true,
+  createdAt: true,
+  sampleCollectedAt: true,
+  testType: { select: { tatMinutes: true, sensitive: true } },
+  visit: { select: { type: true, endedAt: true } },
+} satisfies Prisma.LabTestSelect;
+
+/** Old & missing is computed, not stored, so this reads step facts only: no patient, no value. */
+async function oldOrMissingCount(viewer: Viewer, now: Date): Promise<number> {
+  const tests = await db.labTest.findMany({ where: worklistWhere(now), select: FLAG_SELECT });
+  return tests.filter((t) => {
+    const facts = { ...t, step: t.currentStep, ...t.testType, sentBackReason: null };
+    return computeStatus(facts, "", now, viewer.role).flag !== "ok";
+  }).length;
+}
+
+/**
+ * Sidebar badges keyed by nav href, for the signed-in role's own lists only. Aggregates with no
+ * patient data, rendered on every page, so not access-logged; each count uses its list's filter.
+ */
+export async function getSidebarCounts(): Promise<Record<string, number>> {
+  const viewer = await getViewer();
+  const now = new Date();
+  const count = (where: Prisma.LabTestWhereInput) => db.labTest.count({ where });
+  const mine = [...(await assignedPatientIds(viewer))];
+  let counts: Record<string, Promise<number> | number> = {};
+  switch (viewer.role) {
+    case "receptionist":
+      counts = {
+        "/reception/today": db.patient.count({ where: { visits: { some: { startedAt: { gte: startOfTodayEAT(now) } } } } }),
+        "/reception/worklist": oldOrMissingCount(viewer, now),
+        "/reception/ready": count(readyWhere(now)),
+        "/reception/sent-back": count(SENT_BACK_WHERE),
+      };
+      break;
+    case "nurse":
+      counts = {
+        "/nurse/my-patients": mine.length,
+        "/nurse/collect": count(myPatientsWhere("collect", mine, now)),
+        "/nurse/worklist": oldOrMissingCount(viewer, now),
+      };
+      break;
+    case "doctor":
+      counts = {
+        "/doctor": count(myPatientsWhere("new", mine, now)),
+        "/doctor/sensitive": count(myPatientsWhere("sensitive", mine, now)),
+        "/doctor/patients": mine.length,
+      };
+      break;
+    case "lab_technician":
+      counts = {
+        "/lab": count(benchWhere("queue", now)),
+        "/lab/verify": count(benchWhere("verify", now)),
+        "/lab/sent-back": count(benchWhere("sent_back", now)),
+      };
+      break;
+    case "accounts_officer":
+      counts = {
+        "/accounts": count(billingWhere("waiting", now)),
+        "/accounts/paid-today": count(billingWhere("paid_today", now)),
+      };
+      break;
+    case "patient":
+      if (viewer.patientId)
+        counts = { "/patient/ready": count({ currentStep: "released_to_patient", visit: { patientId: viewer.patientId } }) };
+      break;
+  }
+  return Object.fromEntries(await Promise.all(Object.entries(counts).map(async ([href, n]) => [href, await n])));
+}
+
 /** The signed-in patient's own tests, newest first. Values never included: see revealResult. */
-export async function getMyTests(): Promise<TestCard[]> {
+async function ownTests(where: Prisma.LabTestWhereInput): Promise<TestCard[]> {
   const viewer = await requireNeed("myTests");
   const now = new Date();
   const tests = await db.labTest.findMany({
-    where: { visit: { patientId: viewer.patientId! } },
+    where: { ...where, visit: { patientId: viewer.patientId! } },
     select: TEST_SELECT,
     orderBy: { createdAt: "desc" },
   });
   return (await project(viewer, tests, () => SELF, now)).map((p) => p.card);
+}
+
+export async function getMyTests(): Promise<TestCard[]> {
+  return ownTests({});
+}
+
+export async function getMyResultsReady(): Promise<TestCard[]> {
+  return ownTests({ currentStep: "released_to_patient" });
+}
+
+/** D40: reception and nurse screens show the last 4 digits; the full number only through this logged reveal. */
+export async function revealPhoneToCall(patientId: string): Promise<{ phone: string }> {
+  await requirePatient(patientId, "callPatient");
+  return db.patient.findUniqueOrThrow({ where: { id: patientId }, select: { phone: true } });
 }
 
 export async function getMyDetails(): Promise<PatientIdentity> {

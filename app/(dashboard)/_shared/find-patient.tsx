@@ -23,15 +23,15 @@ export function FindPatient({ basePath, searchParams, patientId }: {
       <SearchBox basePath={basePath} />
       <div className="mt-8">
         <Suspense fallback={<PageSkeleton />}>
-          {patientId ? <Panel patientId={patientId} /> : <Results basePath={basePath} searchParams={searchParams} />}
+          {patientId ? <Panel patientId={patientId} basePath={basePath} /> : <Results basePath={basePath} searchParams={searchParams} />}
         </Suspense>
       </div>
     </>
   );
 }
 
-async function Panel({ patientId }: { patientId: Promise<string> }) {
-  return <PatientPanel patientId={await patientId} />;
+async function Panel({ patientId, basePath }: { patientId: Promise<string>; basePath: BasePath }) {
+  return <PatientPanel patientId={await patientId} basePath={basePath} />;
 }
 
 async function Results({ basePath, searchParams }: { basePath: BasePath; searchParams?: Promise<{ q?: string | string[] }> }) {

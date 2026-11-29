@@ -37,7 +37,7 @@ describe("computeStatus", () => {
     expect(s.minutesLate).toBe(15);
     expect(s.chase).toBe("cash_office");
     expect(s.line).toBe(
-      "Your Full blood count has been ordered. Please pay at the cash office so the lab can start. It is taking longer than usual. We are checking with the lab.",
+      "Your Full blood count has been ordered. Please pay at the cash office so the lab can start. It's taking longer than usual; we're checking with the lab.",
     );
   });
 
@@ -66,7 +66,7 @@ describe("computeStatus", () => {
     expect(s.minutesLate).toBe(10);
     expect(s.chase).toBe("lab");
     expect(s.line).toBe(
-      "Your sample needs to be taken again. Please go back to the lab. It is taking longer than usual. We are checking with the lab.",
+      "Your sample needs to be taken again. Please go back to the lab. It's taking longer than usual; we're checking with the lab.",
     );
   });
 
@@ -105,7 +105,7 @@ describe("computeStatus", () => {
     expect(s.chase).toBe("lab");
     expect(s.expectedReadyAt).toEqual(minsAgo(25));
     expect(s.line).toBe(
-      "Your sample is being tested in the lab. Ready in about a few minutes. It is taking longer than usual. We are checking with the lab.",
+      "Your sample is being tested in the lab. It's taking longer than usual; we're checking with the lab.",
     );
   });
 
@@ -139,7 +139,7 @@ describe("computeStatus", () => {
     expect(old.chase).toBe("doctor");
     expect(old.expectedReadyAt).toBeNull();
     expect(old.line).toBe(
-      "Your result is with your doctor, who will share it with you. It is taking longer than usual. We are checking with the doctor.",
+      "Your result is with your doctor, who will share it with you. It's taking longer than usual; we're checking with the doctor.",
     );
   });
 

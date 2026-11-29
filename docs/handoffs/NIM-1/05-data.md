@@ -298,7 +298,34 @@ The seed assigns doctors and nurses to visits round-robin (Dr Kamau gets Baraka 
 - `scripts/seed-staff.json` holds placeholder Clerk ids (`user_PLACEHOLDER_*`). The seed warns and still runs. Staff placeholders are written into assignments and events as they are; patient placeholders leave `Patient.clerkUserId` null. **The human must fill the file in and reseed** before anyone can sign in as a demo user.
 - The seed builds its own Prisma client (Neon adapter, `DATABASE_URL`, falling back to `DATABASE_URL_UNPOOLED`), because `lib/db.ts` imports `server-only`.
 
+## 8. Seed scaled to ~100 patients (S2)
+
+No schema or migration change; only `scripts/seed.ts`. Ran `npm run db:seed` once and it passed.
+
+**Result:** 13 test types, 102 patients, 102 visits (47 open outpatient, 28 outpatient ended today or earlier, 19 inpatient, 8 emergency), 155 staff assignments, 301 tests, 1,358 test events.
+
+| Step | Total | ok | old | missing | sensitive |
+|---|---|---|---|---|---|
+| ordered | 30 | 22 | 6 | 2 | 0 |
+| paid | 34 | 17 | 7 | 10 | 3 |
+| sample_collected | 30 | 23 | 7 | 0 | 0 |
+| in_analysis | 40 | 31 | 9 | 0 | 3 |
+| released_to_doctor | 55 | 47 | 8 | 0 | 7 |
+| released_to_patient | 80 | 80 | 0 | 0 | 7 |
+| sent_back | 14 | 10 | 2 | 2 | 0 |
+| cancelled | 18 | 18 | 0 | 0 | 0 |
+
+- **Patients.** The 40 earlier patients are unchanged and come first. The 62 new ones are appended after them, so the PRNG gives the first 40 the same patient codes, phones and IDs as before (revoked code still `NMK-HVVX-E2XR`). The new names cover Kikuyu, Luo, Luhya, Kalenjin, Kamba, Kisii, Meru, Mijikenda, Somali, Maasai and Asian-Kenyan (Sikh/Punjabi, Gujarati) communities. Ages run 0–90. Anyone under 18 has no national ID: 15 patients in total, including the adult emergency patient (D40). 26 patients (about 25%) have no SHA number.
+- **Same-name pairs:** Baraka Otieno (34/61), Faith Akinyi Ochieng (22/47), plus the new John Kariuki (42/67), Mary Wanjiku (35/58), Gurpreet Singh (29/74; a search for the name also finds Gurpreet Singh Bhamra, 71) and Mohamed Hassan (51/8, an adult and a child). I used "John Kariuki", not "John Kamau", so no patient shares a surname with the demo doctor.
+- **Named fixtures keep only their pinned tests.** Baraka x2, Faith x2, Wambui and Kiprotich are left out of the round-robin, so their tests are exactly the ones in `buildSpecs`' pinned list. Before this change they also picked up random extra tests.
+- **Caseloads.** The demo doctor has patients 0–9 plus every tenth patient (19 with an open assignment). The demo nurse takes every third visit that needs a nurse (18). Everyone else goes to synthetic clinicians `user_seed_doctor_2..4` and `user_seed_nurse_2..3`. They have no Clerk account, so the app's name lookup falls back to "Doctor".
+- Some outpatient visits that ended today now also hold tests released to the patient, so an ended visit can have finished tests as well as missing ones.
+- At the end, the seed prints a "How to search" cheat-sheet (names, phones, national IDs, SHA numbers, patient codes and the revoked code) built from the generated rows.
+
 ## Open questions
+
+New in S2:
+- **N4.** The synthetic clinicians (`user_seed_*`) appear only as "Doctor" in the UI. If the demo needs named colleagues, someone has to create Clerk users and add them to `seed-staff.json`.
 
 New in S1:
 - **N1.** npm blocked esbuild's postinstall script when `tsx` was installed. `tsx` runs anyway; if it ever breaks, run `npm install-scripts approve esbuild`.
