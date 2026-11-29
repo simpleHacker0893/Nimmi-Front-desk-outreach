@@ -78,10 +78,11 @@ Roles are stored in Clerk (`publicMetadata.role`) and assigned by the hospital i
 | Role | Can do | Never sees |
 |---|---|---|
 | **Receptionist** | Find a patient by name, phone, national ID, SHA number or patient code (typed or scanned as a QR code); tell same-name patients apart; see every test's step, time in step, expected-ready time and old/missing flag; read out a plain-language "Tell the patient" line; work the hospital-wide **Old & missing** list with who to chase. | Result values. A sensitive test's real name (shown as "Confidential test"). |
-| **Nurse** | Everything reception can do, plus **My patients**: values for patients assigned to them, and sample collection for those patients. | Values for patients not assigned to them. Cannot release a result. |
+| **Nurse** | Everything reception can do, plus **My patients**: values for patients assigned to them, and sample collection for those patients. The **nurse in charge** (a Clerk flag, `publicMetadata.nurseInCharge`, not a separate role) also edits the **duty roster** (D75). | Values for patients not assigned to them. Cannot release a result. |
 | **Lab technician** | Bench queue (oldest first, with old flags); move a test one step with one click; enter a value and **verify** it, which releases it to the doctor; **send back** a rejected sample with a reason (haemolysed, clotted, insufficient volume, mislabelled, wrong tube); it waits at **Sent back** until the sample is retaken (D38). | Patients outside the bench. |
 | **Doctor** | New results and **My patients** (assigned patients only); read values; **release** a result to the patient. Sensitive tests (HIV, pregnancy, cancer markers) need an explicit confirmation and are never released automatically. | Patients not assigned to them. |
 | **Accounts officer** | Tests waiting for payment; mark a test **paid** with the payment method. | Any clinical content or result value. Sees name, patient code, test name and price only. |
+| **Pharmacist** | **Pharmacy queue** (prescriptions sent to pharmacy, oldest first, with triage priority): **Start**, **Dispensed**, or **Out of stock / can't dispense** with a reason, which goes back to the doctor; **Dispensed today** (D76). | Result values, doctor reports, clinical and nursing notes. Phone and ID only as the last 4 digits. |
 | **Patient** | Link their account to their hospital record with the patient code from their card; follow every test step by step on a phone; open a released value with a one-time result code. | Unreleased values. |
 
 The doctor's "order a test" action exists on the server (`orderTest`) but has no screen yet; the demo data is pre-seeded with orders.
@@ -169,11 +170,24 @@ Environment variable **names** (values are never committed; see `.env.example`):
 | `NVIDIA_API_KEY` | Optional, for Ask Nimmi's model-based rails (D55, in progress) |
 | `HF_TOKEN`, `HF_ASR_ENDPOINT`, `HF_TTS_ENDPOINT` | Optional, Ask Nimmi voice on Hugging Face Inference Endpoints; unset = browser speech |
 
-Staff roles are set in the Clerk dashboard as `publicMetadata.role`: one of `receptionist`, `nurse`, `doctor`, `lab_technician`, `accounts_officer`, `patient`. A user with no role or an unknown role sees no patient data anywhere.
+Staff roles are set in the Clerk dashboard as `publicMetadata.role`: one of `receptionist`, `nurse`, `doctor`, `lab_technician`, `accounts_officer`, `pharmacist`, `patient`. A nurse with `nurseInCharge: true` edits the duty roster. A user with no role or an unknown role sees no patient data anywhere.
 
 ## Try the demo
 
-Open **`/demo`** (D56): one card per role, and one click signs you in as that role's demo account. The same cards are on the landing page. One-click sign-in works only while `DEMO_MODE=true`, and only for the seven allowlisted demo accounts (D50).
+Open **`/demo`** (D56): one card per role, and one click signs you in as that role's demo account. The same cards are on the landing page. One-click sign-in works only while `DEMO_MODE=true`, and only for the eight allowlisted demo accounts (D50). Every staff role also has a **Duty roster** page (`/roster`); new patients go to the nurse and doctor on duty with the fewest open visits (D72, D75).
+
+| Demo link | Person | Role | Sign-in email |
+|---|---|---|---|
+| `/demo/reception` | Wanjiru Kariuki | Receptionist | `nimmi.reception+clerk_test@example.com` |
+| `/demo/nurse` | Njeri Wambugu | Nurse (nurse in charge) | `nimmi.nurse+clerk_test@example.com` |
+| `/demo/doctor` | Dr Kamau Njoroge | Doctor | `nimmi.doctor+clerk_test@example.com` |
+| `/demo/lab` | Achieng Odhiambo | Lab technician | `nimmi.lab+clerk_test@example.com` |
+| `/demo/accounts` | Mwangi Kibet | Accounts officer | `nimmi.accounts+clerk_test@example.com` |
+| `/demo/pharmacy` | Mwaiga Valerie | Pharmacist | `nimmi.pharmacy+clerk_test@example.com` |
+| `/demo/patient-baraka` | Baraka Otieno | Patient | `nimmi.patient.baraka+clerk_test@example.com` |
+| `/demo/patient-wambui` | Wambui Macharia | Patient | `nimmi.patient.amina+clerk_test@example.com` |
+| (sign in by hand) | Akinyi Ouma | Nurse (second, not in charge) | `nimmi.nurse2+clerk_test@example.com` |
+| (sign in by hand) | Dr Halima Hassan | Doctor (second) | `nimmi.doctor2+clerk_test@example.com` |
 
 To sign in by hand instead, use a demo account's email on the sign-in page and the one-time code **`424242`** (these are Clerk test accounts; no passwords are published).
 
@@ -182,7 +196,9 @@ Suggested walk-through:
 2. **Lab (Achieng):** verify a test on the bench; send one back as haemolysed.
 3. **Doctor (Dr Kamau):** open **New results** and release one; try a sensitive test and see the confirmation.
 4. **Patient (Wambui):** open a released result with the on-screen code.
-5. **Privacy:** as reception, open a doctor URL and get the 403 screen. The attempt is in the access log.
+5. **Pharmacy (Mwaiga):** start and dispense the oldest prescription; mark one out of stock. Then, as Wambui, see "Collected from pharmacy at …" in My medicines.
+6. **Duty roster (Njeri):** open **Duty roster**, add or swap someone on a shift; try removing the last nurse on a night shift.
+7. **Privacy:** as reception, open a doctor URL and get the 403 screen. The attempt is in the access log.
 
 ## Testing
 

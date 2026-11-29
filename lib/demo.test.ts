@@ -9,6 +9,7 @@ describe("checkDemoSignIn", () => {
   it("allows an allowlisted demo account when DEMO_MODE=true and sends it to its role home", () => {
     expect(checkDemoSignIn(staff.lab_technician[0], ON)).toEqual({ ok: true, home: "/lab" });
     expect(checkDemoSignIn(baraka, ON)).toEqual({ ok: true, home: "/patient" });
+    expect(checkDemoSignIn(staff.pharmacist[0], ON)).toEqual({ ok: true, home: "/pharmacy" });
   });
 
   it("refuses a user id that is not on the allowlist", () => {
@@ -23,11 +24,11 @@ describe("checkDemoSignIn", () => {
 });
 
 describe("DEMO_ACCOUNTS", () => {
-  it("has the 7 demo people, one card each, all from seed-staff.json", () => {
+  it("has the 8 demo people, one card each, all from seed-staff.json", () => {
     expect(DEMO_ACCOUNTS.map((a) => a.person)).toEqual([
-      "Wanjiru Kariuki", "Njeri Wambugu", "Dr Kamau Njoroge", "Achieng Odhiambo", "Mwangi Kibet", "Baraka Otieno", "Wambui Macharia",
+      "Wanjiru Kariuki", "Njeri Wambugu", "Dr Kamau Njoroge", "Achieng Odhiambo", "Mwangi Kibet", "Mwaiga Valerie", "Baraka Otieno", "Wambui Macharia",
     ]);
-    expect(new Set(DEMO_ACCOUNTS.map((a) => a.userId)).size).toBe(7);
+    expect(new Set(DEMO_ACCOUNTS.map((a) => a.userId)).size).toBe(8);
   });
 });
 
@@ -37,7 +38,7 @@ describe("demo links (one URL per role)", () => {
   it("gives every demo account a unique, readable slug", () => {
     const slugs = DEMO_ACCOUNTS.map((a) => a.slug);
     expect(new Set(slugs).size).toBe(DEMO_ACCOUNTS.length);
-    expect(slugs).toEqual(expect.arrayContaining(["reception", "nurse", "doctor", "lab", "accounts", "patient-baraka", "patient-wambui"]));
+    expect(slugs).toEqual(expect.arrayContaining(["reception", "nurse", "doctor", "lab", "accounts", "pharmacy", "patient-baraka", "patient-wambui"]));
   });
 
   it("resolves a slug to that account's role home", () => {

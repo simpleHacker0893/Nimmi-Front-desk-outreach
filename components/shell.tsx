@@ -2,7 +2,7 @@
 
 import { useAuth, UserButton } from "@clerk/nextjs";
 import {
-  CalendarDays, Circle, CircleCheck, Check, ClipboardList, DoorOpen, FileText, FlaskConical, History, Inbox, Layers, List, Menu, Monitor, Moon, PanelLeft,
+  CalendarClock, CalendarDays, Circle, CircleCheck, Check, ClipboardList, DoorOpen, FileText, FlaskConical, History, Inbox, Layers, List, Menu, Monitor, Moon, PanelLeft,
   PanelLeftClose, Pill, Plus, Receipt, Search, ShieldAlert, Stethoscope, Sun, TestTube, TriangleAlert, Undo2, User, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
@@ -17,7 +17,7 @@ import type { NavItem } from "@/lib/policy";
 // NAV (lib/policy.ts) names its icons as lucide-react component names.
 const ICONS: Record<string, LucideIcon> = {
   Search, TriangleAlert, Users, TestTube, FlaskConical, CircleCheck, Undo2, Inbox, Plus, Receipt, Check, List, User,
-  CalendarDays, Layers, ShieldAlert, UserPlus, DoorOpen, Stethoscope, ClipboardList, Wallet, Pill, FileText,
+  CalendarDays, Layers, ShieldAlert, UserPlus, DoorOpen, Stethoscope, ClipboardList, Wallet, Pill, FileText, CalendarClock,
 };
 const iconFor = (name: string) => ICONS[name] ?? Circle;
 

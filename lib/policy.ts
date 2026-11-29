@@ -1,7 +1,7 @@
 // Who may see what. Pure: no I/O, imported by lib/access.ts, lib/tests and the UI shell.
 // The whole prd §4 matrix + ADR 0002 + D27, D32, D37, D40 lives here.
 
-export const ROLES = ["patient", "receptionist", "nurse", "doctor", "lab_technician", "accounts_officer"] as const;
+export const ROLES = ["patient", "receptionist", "nurse", "doctor", "lab_technician", "accounts_officer", "pharmacist"] as const;
 export type Role = (typeof ROLES)[number];
 
 /**
@@ -33,7 +33,13 @@ export type Need =
   | "visits"
   | "checkout"
   | "grant"
-  | "myRecord";
+  | "myRecord"
+  | "notes"
+  | "writeNote"
+  | "pharmacy"
+  | "dispense"
+  | "roster"
+  | "rosterEdit";
 
 type Rule = (rel: Relationship) => boolean;
 const always: Rule = () => true;
@@ -74,6 +80,8 @@ const MATRIX: Record<Role, Partial<Record<Need, Rule>>> = {
     triage: always,
     visits: always,
     checkout: assigned,
+    notes: reads,
+    writeNote: assigned,
   },
   doctor: {
     status: reads,
@@ -87,20 +95,30 @@ const MATRIX: Record<Role, Partial<Record<Need, Rule>>> = {
     referral: assigned,
     checkout: assigned,
     grant: assigned,
+    notes: reads,
   },
   lab_technician: { value: always, bench: always, byTest: always, move: always },
   accounts_officer: { billing: always, move: always },
+  // The pharmacy works from the prescriptions sent to it; the queue query limits which ones (D76).
+  pharmacist: { pharmacy: always, dispense: always },
 };
 
 const NO_RELATIONSHIP: Relationship = { self: false, assigned: false };
+
+/** Extra Clerk publicMetadata on a staff account, read in lib/access.ts. */
+export type StaffFlags = { nurseInCharge?: boolean };
 
 export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }
 
 /** Pure yes/no for one role, one need, one relationship. No role, or an unknown one, gets nothing (D27). */
-export function decide(role: Role | null, need: Need, rel: Relationship = NO_RELATIONSHIP): boolean {
+export function decide(role: Role | null, need: Need, rel: Relationship = NO_RELATIONSHIP, flags: StaffFlags = {}): boolean {
   if (!isRole(role)) return false;
+  // The duty roster holds staff names and shifts only, no patient data (D75).
+  if (need === "roster") return role !== "patient";
+  // The nurse in charge stays a nurse for patient data; the flag only opens roster editing.
+  if (need === "rosterEdit") return role === "nurse" && flags.nurseInCharge === true;
   const rule = MATRIX[role][need];
   return rule ? rule(rel) : false;
 }
@@ -131,6 +149,7 @@ export function identityView(role: Role | null, rel: Relationship, where: "list"
   switch (role) {
     case "receptionist":
     case "nurse":
+    case "pharmacist": // the last 4 digits let the pharmacy window confirm who is collecting
       // The full number only via revealPhoneToCall, which logs it (D40).
       return { ageSex: true, phone: "last4", nationalId: "last4", sha: "last4" };
     case "doctor":
@@ -158,6 +177,7 @@ export const NAV: Record<Role, NavItem[]> = {
     { href: "/reception/by-test", label: "Browse by test", icon: "FlaskConical" },
     { href: "/reception/register", label: "Register a patient", icon: "UserPlus" },
     { href: "/reception/visits", label: "Visits & checkout", icon: "DoorOpen" },
+    { href: "/roster", label: "Duty roster", icon: "CalendarClock" },
   ],
   nurse: [
     { href: "/nurse", label: "Find a patient", icon: "Search" },
@@ -168,23 +188,32 @@ export const NAV: Record<Role, NavItem[]> = {
     { href: "/nurse/register", label: "Register a patient", icon: "UserPlus" },
     { href: "/nurse/triage", label: "Triage", icon: "Stethoscope" },
     { href: "/nurse/visits", label: "Visits & checkout", icon: "DoorOpen" },
+    { href: "/roster", label: "Duty roster", icon: "CalendarClock" },
   ],
   lab_technician: [
     { href: "/lab", label: "Bench queue", icon: "FlaskConical" },
     { href: "/lab/verify", label: "To verify", icon: "CircleCheck" },
     { href: "/lab/sent-back", label: "Sent back", icon: "Undo2" },
     { href: "/lab/by-test", label: "Browse by test", icon: "Layers" },
+    { href: "/roster", label: "Duty roster", icon: "CalendarClock" },
   ],
   doctor: [
     { href: "/doctor", label: "New results", icon: "Inbox" },
     { href: "/doctor/sensitive", label: "Sensitive to release", icon: "ShieldAlert" },
     { href: "/doctor/patients", label: "My patients", icon: "Users" },
     { href: "/doctor/queue", label: "Waiting to see me", icon: "ClipboardList" },
+    { href: "/roster", label: "Duty roster", icon: "CalendarClock" },
   ],
   accounts_officer: [
     { href: "/accounts", label: "Waiting for payment", icon: "Receipt" },
     { href: "/accounts/paid-today", label: "Paid today", icon: "Check" },
     { href: "/accounts/visits", label: "Visits to clear", icon: "Wallet" },
+    { href: "/roster", label: "Duty roster", icon: "CalendarClock" },
+  ],
+  pharmacist: [
+    { href: "/pharmacy", label: "Pharmacy queue", icon: "Pill" },
+    { href: "/pharmacy/dispensed", label: "Dispensed today", icon: "Check" },
+    { href: "/roster", label: "Duty roster", icon: "CalendarClock" },
   ],
   patient: [
     { href: "/patient", label: "My tests", icon: "List" },

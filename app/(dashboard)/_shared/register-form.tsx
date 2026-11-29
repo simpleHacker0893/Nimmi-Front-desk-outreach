@@ -1,9 +1,11 @@
 "use client";
 
 import { UserPlus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { openVisit, registerPatient } from "@/app/care-actions";
 import { Button, ButtonLink } from "@/components/button";
+import { DictateButton } from "@/components/dictate-button";
+import type { Fill } from "@/lib/assistant/extract";
 import { ageFromDateOfBirth } from "@/lib/care";
 import type { PatientIdentity } from "@/lib/contract";
 import type { BasePath } from "./find-patient";
@@ -18,6 +20,22 @@ export function RegisterForm({ basePath }: { basePath: BasePath }) {
   const [dupes, setDupes] = useState<{ form: Record<string, string>; patients: PatientIdentity[] } | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [age, setAge] = useState("");
+  const [voiced, setVoiced] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // The fields are uncontrolled, so a voice fill sets them in place for the clerk to check.
+  const fillFromVoice = ({ fields }: Fill) => {
+    const form = formRef.current;
+    if (!form) return;
+    for (const [name, value] of Object.entries(fields)) {
+      const el = form.elements.namedItem(name);
+      if (name === "sex") form.querySelectorAll<HTMLInputElement>('input[name="sex"]').forEach((r) => (r.checked = r.value === value));
+      else if (el instanceof HTMLInputElement && name !== "ageYears") el.value = value;
+    }
+    const fromDob = fields.dateOfBirth ? ageFromDateOfBirth(fields.dateOfBirth) : null;
+    if (fromDob != null || fields.ageYears) setAge(String(fromDob ?? fields.ageYears));
+    setVoiced(true);
+  };
 
   const submit = (form: Record<string, unknown>) =>
     start(async () => {
@@ -53,6 +71,7 @@ export function RegisterForm({ basePath }: { basePath: BasePath }) {
           <Button variant="secondary" onClick={() => {
               setDone(null);
               setAge("");
+              setVoiced(false);
             }}>
             Register another
           </Button>
@@ -64,6 +83,7 @@ export function RegisterForm({ basePath }: { basePath: BasePath }) {
   return (
     <div className="max-w-xl space-y-6">
       <form
+        ref={formRef}
         // onSubmit, not action: a form action resets the fields, wiping what was typed when the server rejects it.
         onSubmit={(e) => {
           e.preventDefault();
@@ -72,6 +92,8 @@ export function RegisterForm({ basePath }: { basePath: BasePath }) {
         className="grid gap-4"
         aria-describedby={error ? "register-error" : undefined}
       >
+        <DictateButton kind="registration" label="Fill by voice" onFill={fillFromVoice} />
+        {voiced && <input type="hidden" name="voiceFilled" value="true" />}
         <label className="grid gap-1 font-bold">
           Full name
           <input name="name" required minLength={3} maxLength={80} autoComplete="off" className={FIELD} />

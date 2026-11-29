@@ -77,6 +77,7 @@ export type VisitRow = {
   /** The queue priority, an operational field reception and nurses work from. */
   triageCategory: TriageCategory | null;
   doctorName: string | null;
+  nurseName: string | null;
   billStatus: BillStatus;
   outcome: VisitOutcome | null;
   endedAt: string | null;
@@ -168,3 +169,20 @@ export type VisitJourney = {
   referrals: { department: Department; status: ReferralStatus }[] | null;
   tests: { id: string; testName: string; step: TestStep }[];
 };
+
+/** A shift note as the assigned or granted nurse and doctor see it (D73). Never sent to other roles. */
+export type ShiftNoteView = {
+  id: string;
+  shift: "morning" | "afternoon" | "night";
+  note: string;
+  nurseName: string;
+  temperatureC: number | null;
+  systolic: number | null;
+  diastolic: number | null;
+  pulse: number | null;
+  spo2: number | null;
+  createdAt: string;
+};
+
+/** The nurse's open visits; noteDue = no shift note on the visit since this shift began. */
+export type MyOpenVisit = VisitRow & { lastNoteAt: string | null; noteDue: boolean };

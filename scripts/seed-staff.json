@@ -1,19 +1,24 @@
 {
-  "_readme": "Clerk userIds of the demo accounts (a userId is not a secret). Replace each user_PLACEHOLDER_* with the real id from the Clerk dashboard, set the same role in that user's publicMetadata.role, then run `npm run db:seed`. Placeholders still in place: the seed runs, but nobody can sign in as that user. The first doctor is Dr Kamau and is assigned to Baraka Otieno (34).",
+  "_readme": "Clerk userIds of the demo accounts (a userId is not a secret). Replace each user_PLACEHOLDER_* with the real id from the Clerk dashboard, set the same role in that user's publicMetadata.role, then run `npm run db:seed`. Placeholders still in place: the seed runs, but nobody can sign in as that user. The first nurse (Njeri Wambugu) is the nurse in charge (publicMetadata.nurseInCharge). The first doctor is Dr Kamau and is assigned to Baraka Otieno (34).",
   "receptionist": [
     "user_3Mkp8xnQn7K8nzKOodUgEgLho3k"
   ],
   "nurse": [
-    "user_3Mkp9XSUyW9PceexflLkKKJe4nG"
+    "user_3Mkp9XSUyW9PceexflLkKKJe4nG",
+    "user_3MlNuTq6L34mMwtPeoNK5yHxGCf"
   ],
   "doctor": [
-    "user_3MkpA5s03ZMBlySvwfkb2QjnP3h"
+    "user_3MkpA5s03ZMBlySvwfkb2QjnP3h",
+    "user_3MlNuZl60fMVekBQc9YOcH1nlVP"
   ],
   "lab_technician": [
     "user_3MkpAXjTPuLqdWhavavORWgf9Vs"
   ],
   "accounts_officer": [
     "user_3MkpAzIvRoQLOs3vT6VhnAkWNKS"
+  ],
+  "pharmacist": [
+    "user_3MlNuososjiJV5fQXydE8yV43Jt"
   ],
   "patient": {
     "Baraka Otieno (34)": "user_3MkpBvBkPHvDyjA3utXwpNqk7xJ",

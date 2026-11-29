@@ -5,6 +5,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { assignDoctor, recordTriage } from "@/app/care-actions";
 import { Button } from "@/components/button";
 import { TRIAGE_LABEL } from "@/components/care-view";
+import { DictateButton } from "@/components/dictate-button";
 import { Dialog } from "@/components/dialog";
 import { suggestTriage, TRIAGE_CATEGORIES, type TriageCategory } from "@/lib/care";
 import type { StaffMember } from "@/lib/contract";
@@ -30,6 +31,7 @@ export function TriageForm({ visitId, patient, ageYears, triaged, doctors, conte
   const [done, setDone] = useState(triaged);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [voiced, setVoiced] = useState(false);
 
   const suggested = suggestTriage({
     complaint: values.complaint,
@@ -44,7 +46,7 @@ export function TriageForm({ visitId, patient, ageYears, triaged, doctors, conte
   const set = (name: string) => (e: { target: { value: string } }) => setValues((v) => ({ ...v, [name]: e.target.value }));
 
   const save = async () => {
-    const result = await recordTriage({ ...values, visitId, category });
+    const result = await recordTriage({ ...values, visitId, category, voiceFilled: voiced });
     setConfirming(false);
     if (!result.ok) return setError(result.message);
     setError(null);
@@ -86,6 +88,14 @@ export function TriageForm({ visitId, patient, ageYears, triaged, doctors, conte
         }}
         className="grid max-w-2xl gap-4"
       >
+        <DictateButton
+          kind="triage"
+          label="Fill triage by voice"
+          onFill={(f) => {
+            setValues((v) => ({ ...v, ...f.fields }));
+            setVoiced(true);
+          }}
+        />
         <label className="grid gap-1 font-bold">
           Main complaint
           <textarea name="complaint" required maxLength={300} rows={2} value={values.complaint} onChange={set("complaint")} className={`${FIELD} py-2`} />

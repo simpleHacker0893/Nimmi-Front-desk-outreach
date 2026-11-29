@@ -225,3 +225,19 @@ describe("access grants (patient approval)", () => {
     await expect(requirePatient("pat_baraka34", "value")).rejects.toBeInstanceOf(AccessDenied);
   });
 });
+
+describe("nurse in charge (D75)", () => {
+  it("a nurse with nurseInCharge in Clerk publicMetadata may edit the roster, and the edit is logged", async () => {
+    clerk.user = { id: "user_njeri", fullName: "Njeri", publicMetadata: { role: "nurse", nurseInCharge: true } };
+    await expect(requireNeed("rosterEdit")).resolves.toMatchObject({ role: "nurse", nurseInCharge: true });
+    expect(rows.logs).toMatchObject([{ actorUserId: "user_njeri", action: "edit_roster", outcome: "allowed" }]);
+  });
+
+  it("a plain nurse is denied, and so is a doctor who claims the flag", async () => {
+    signIn("user_nurse2", "nurse");
+    await expect(requireNeed("rosterEdit")).rejects.toBeInstanceOf(AccessDenied);
+    clerk.user = { id: "user_dr", fullName: "Dr", publicMetadata: { role: "doctor", nurseInCharge: true } };
+    await expect(requireNeed("rosterEdit")).rejects.toBeInstanceOf(AccessDenied);
+    expect(rows.logs.map((l) => l.outcome)).toEqual(["denied", "denied"]);
+  });
+});

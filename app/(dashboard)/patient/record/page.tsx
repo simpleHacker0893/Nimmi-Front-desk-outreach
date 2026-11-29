@@ -32,6 +32,9 @@ const ACTION_LABEL: Record<string, string> = {
   release_to_patient: "Released a result to you",
   grant_access: "Gave access",
   revoke_access: "Removed access",
+  view_nursing_notes: "Read the nurses' shift notes",
+  write_nursing_note: "Wrote a shift note",
+  voice_fill: "Filled a form by voice",
 };
 
 function Block({ title, children }: { title: string; children: ReactNode }) {

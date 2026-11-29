@@ -22,6 +22,10 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Accounts officer**: the finance-office role. Clears the billing gate (marks a request **paid**), clears **visit bills** (paid or waived), and never sees drug names, clinical content or result values. _Avoid:_ account manager (that meant user administration, which lives in the Clerk dashboard, not Nimmi).
 
+**Pharmacist**: the pharmacy role ("Pharmacy"). Works from the prescriptions sent to pharmacy: sees the medication lines, the patient's name, patient code, age and sex, and the prescribing doctor; **dispenses** them, or sends one back to the doctor with a reason. Never sees result values, doctor reports, clinical notes or shift notes. _Avoid:_ chemist, dispenser.
+
+**Nurse in charge**: a nurse who also edits the **duty roster**. A flag on the nurse's account (`publicMetadata.nurseInCharge`), not a separate role: for patient data they are a nurse like any other. _Avoid:_ matron, ward manager, admin.
+
 **Assigned clinician**: the doctor or nurse a patient is assigned to. The only staff who see the patient's full clinical record by default.
 
 ## Visits, identity and location
@@ -72,6 +76,14 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 
 **Medication line**: one medicine on a prescription: drug, strength, dose, frequency, duration and plain instructions for the patient. _Avoid:_ item, drug order.
 
+**Shift**: one of the three working periods in EAT: **morning** 07:00–14:00, **afternoon** 14:00–21:00, **night** 21:00–07:00. A night shift belongs to the day it starts. _Avoid:_ duty, rota slot.
+
+**Duty roster**: who works which **shift** on which day: staff names and roles only, never patient data. Every staff member can read it; only the **nurse in charge** edits it, and each shift keeps at least one nurse and one doctor. New visits are assigned to the nurse and doctor on duty. _Avoid:_ rota, schedule, timetable.
+
+**Shift note**: the assigned nurse's note on a patient's state during one shift (morning, afternoon or night, in EAT), with optional vitals. Append-only. Read by the patient's assigned or granted nurse and doctor; never by reception, accounts, the lab or the patient. A visit with no note since the current shift began shows **Note due**. _Avoid:_ nursing log, progress note, kardex.
+
+**Dispense**: the pharmacist handing a prescription's medicines to the patient, which closes the pharmacy referral. The patient's My medicines then shows "Collected from pharmacy at …". A prescription the pharmacy cannot dispense (out of stock) goes back to the doctor with the reason and is not charged. _Avoid:_ issue, fill.
+
 **Counselled**: the assigned nurse's mark that the patient was talked through a prescription and given the first dose.
 
 **Send-back**: routing a patient back to an earlier department to correct or clarify something (for example, a prescription that makes no sense). It is agreed between staff directly first, then recorded with a reason. _Avoid:_ rejection, return.
@@ -105,5 +117,7 @@ Canonical terms. Use them exactly in code, UI and docs. Terms are added only onc
 ## Assistant
 
 **Ask Nimmi**: the assistant that answers test-status questions in plain language for the signed-in user (D55). It can see only what that user could see in Nimmi, through the same access checks and access log. Text first; voice later (D45).
+
+**Voice fill**: speaking into a form instead of typing. Nimmi transcribes the speech, picks out that form's fields (English or Kiswahili), and pre-fills and highlights them for the clinician to check and submit. It never saves on its own and never fills a value that was not said. _Avoid:_ voice entry, auto-fill, AI scribe.
 
 **Guardrail**: a check around Ask Nimmi that blocks or changes a question or an answer: tool scoping, input rails (jailbreak and prompt injection, off-topic, personal data in the prompt), output rails (content safety, no values for roles that may not see them, no diagnosis or treatment advice), applied per role (D55). _Avoid:_ filter, moderation.

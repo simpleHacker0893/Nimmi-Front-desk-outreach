@@ -132,13 +132,78 @@ export function parseTriage(input: Record<string, unknown>): Parsed<TriageInput>
   if (!complaint || complaint.length > 300) return bad("Write the main complaint (up to 300 characters).");
   const category = text(input.category) as TriageCategory;
   if (!TRIAGE_CATEGORIES.includes(category)) return bad("Choose emergency, priority or queue.");
+  const vitals = parseVitals(input, Object.keys(VITAL_RANGES) as (keyof typeof VITAL_RANGES)[]);
+  if (!vitals.ok) return vitals;
+  return { ok: true, value: { ...(vitals.value as Omit<TriageInput, "complaint" | "category">), complaint, category } };
+}
+
+function parseVitals(input: Record<string, unknown>, keys: (keyof typeof VITAL_RANGES)[]): Parsed<Record<string, number | null>> {
   const vitals: Record<string, number | null> = {};
-  for (const [key, [lo, hi]] of Object.entries(VITAL_RANGES)) {
+  for (const key of keys) {
+    const [lo, hi] = VITAL_RANGES[key];
     const n = optionalNumber(input[key], lo, hi);
     if (n === undefined) return bad(`Check ${key}: it should be between ${lo} and ${hi}.`);
     vitals[key] = n;
   }
-  return { ok: true, value: { ...(vitals as Omit<TriageInput, "complaint" | "category">), complaint, category } };
+  return { ok: true, value: vitals };
+}
+
+export type Shift = "morning" | "afternoon" | "night";
+export const SHIFTS: readonly Shift[] = ["morning", "afternoon", "night"];
+export const SHIFT_LABEL: Record<Shift, string> = { morning: "Morning (7am–2pm)", afternoon: "Afternoon (2pm–9pm)", night: "Night (9pm–7am)" };
+
+const EAT_MS = 3 * 3_600_000; // Nairobi is UTC+3 all year
+// PoC shift boundaries in EAT (07:00, 14:00, 21:00); the pilot hospital's roster may differ.
+const SHIFT_HOURS: [Shift, number][] = [["night", 21], ["afternoon", 14], ["morning", 7]];
+
+export function shiftAt(at: Date): Shift {
+  const hour = new Date(at.getTime() + EAT_MS).getUTCHours();
+  return SHIFT_HOURS.find(([, h]) => hour >= h)?.[0] ?? "night";
+}
+
+export function shiftStart(now: Date): Date {
+  const eat = new Date(now.getTime() + EAT_MS);
+  const hour = eat.getUTCHours();
+  const start = SHIFT_HOURS.find(([, h]) => hour >= h)?.[1] ?? 21;
+  if (hour < 7) eat.setUTCDate(eat.getUTCDate() - 1);
+  eat.setUTCHours(start, 0, 0, 0);
+  return new Date(eat.getTime() - EAT_MS);
+}
+
+/** One duty-roster row (D75). `date` is the EAT day (YYYY-MM-DD) the shift starts on. */
+export type RosterEntry = { staffUserId: string; role: Role; date: string; shift: Shift };
+
+export function dutySlot(at: Date): { date: string; shift: Shift } {
+  return { date: new Date(shiftStart(at).getTime() + EAT_MS).toISOString().slice(0, 10), shift: shiftAt(at) };
+}
+
+export function onDutyNow<T extends RosterEntry>(roster: T[], now: Date): T[] {
+  const { date, shift } = dutySlot(now);
+  return roster.filter((e) => e.date === date && e.shift === shift);
+}
+
+/** D72 + D75: pick from who is on duty; with nobody of that role rostered, from everyone of that role. */
+export function dutyPool(role: Role, roster: RosterEntry[], everyone: string[], now: Date): { ids: string[]; fallback: boolean } {
+  const ids = onDutyNow(roster, now).filter((e) => e.role === role).map((e) => e.staffUserId);
+  return ids.length ? { ids, fallback: false } : { ids: everyone, fallback: true };
+}
+
+/** Each shift keeps at least one nurse and one doctor, so every new visit can get its care team (D72). */
+export function rosterRemovalBlocked(roster: RosterEntry[], entry: RosterEntry): boolean {
+  if (entry.role !== "nurse" && entry.role !== "doctor") return false;
+  return !roster.some((e) => e.staffUserId !== entry.staffUserId && e.role === entry.role && e.date === entry.date && e.shift === entry.shift);
+}
+
+export const NOTE_VITALS = ["temperatureC", "systolic", "diastolic", "pulse", "spo2"] as const;
+export type NursingNoteInput = { note: string; shift: Shift } & Record<(typeof NOTE_VITALS)[number], number | null>;
+
+export function parseNursingNote(input: Record<string, unknown>, now = new Date()): Parsed<NursingNoteInput> {
+  const note = text(input.note);
+  if (!note || note.length > 1000) return bad("Write a note on the patient's state (up to 1000 characters).");
+  const shift = SHIFTS.includes(text(input.shift) as Shift) ? (text(input.shift) as Shift) : shiftAt(now);
+  const vitals = parseVitals(input, [...NOTE_VITALS]);
+  if (!vitals.ok) return vitals;
+  return { ok: true, value: { ...(vitals.value as Pick<NursingNoteInput, (typeof NOTE_VITALS)[number]>), note, shift } };
 }
 
 export type ReportInput = { patientSummary: string; clinicalNote: string };
@@ -170,13 +235,15 @@ export function parseLines(input: unknown): Parsed<MedicationLineInput[]> {
 export type Bill = { lines: { label: string; kes: number }[]; totalKes: number; alreadyPaidKes: number; dueKes: number };
 
 /** Tests past "ordered" were paid at the lab desk (billing gate), so they are subtracted from what is due. */
-export function visitBill(input: { tests: { priceKes: number; currentStep: TestStep }[]; prescriptions: { priceKes: number }[] }): Bill {
+export function visitBill(input: { tests: { priceKes: number; currentStep: TestStep }[]; prescriptions: { priceKes: number; notDispensedReason?: string | null }[] }): Bill {
   const tests = input.tests.filter((t) => t.currentStep !== "cancelled");
+  // Medicines the pharmacy could not hand over are not charged (D76).
+  const prescriptions = input.prescriptions.filter((p) => !p.notDispensedReason);
   const sum = (xs: { priceKes: number }[]) => xs.reduce((n, x) => n + x.priceKes, 0);
   const lines = [{ label: "Consultation", kes: CONSULTATION_FEE_KES }];
   if (tests.length) lines.push({ label: `Lab tests (${tests.length})`, kes: sum(tests) });
-  const rx = input.prescriptions.length;
-  if (rx) lines.push({ label: `Medicines (${rx} prescription${rx === 1 ? "" : "s"})`, kes: sum(input.prescriptions) });
+  const rx = prescriptions.length;
+  if (rx) lines.push({ label: `Medicines (${rx} prescription${rx === 1 ? "" : "s"})`, kes: sum(prescriptions) });
   const totalKes = lines.reduce((n, l) => n + l.kes, 0);
   const alreadyPaidKes = sum(tests.filter((t) => t.currentStep !== "ordered"));
   return { lines, totalKes, alreadyPaidKes, dueKes: totalKes - alreadyPaidKes };
@@ -250,19 +317,36 @@ type PrescriptionRow = {
   priceKes: number;
   createdAt: Date;
   counselledAt: Date | null;
+  dispensedAt?: Date | null;
+  notDispensedReason?: string | null;
   lines: Omit<MedicationLineInput, "priceKes">[];
 };
 export type PrescriptionView =
   | { id: string; priceKes: number; lineCount: number; createdAt: string }
-  | { id: string; createdAt: string; counselledAt: string | null; lines: Omit<MedicationLineInput, "priceKes">[] };
+  | {
+      id: string;
+      createdAt: string;
+      counselledAt: string | null;
+      dispensedAt: string | null;
+      notDispensedReason: string | null;
+      lines: Omit<MedicationLineInput, "priceKes">[];
+    };
 
 /** Accounts sees that a prescription exists and its price; a drug name can reveal a diagnosis (ARVs, for one). */
 export function prescriptionFor(role: Role | null, rel: Relationship, p: PrescriptionRow): PrescriptionView | null {
   const createdAt = p.createdAt.toISOString();
   if (role === "accounts_officer") return { id: p.id, priceKes: p.priceKes, lineCount: p.lines.length, createdAt };
-  if (!decide(role, "clinical", rel)) return null;
+  // The pharmacy dispenses from the drug lines it is sent (D76); nothing else clinical reaches it.
+  if (role !== "pharmacist" && !decide(role, "clinical", rel)) return null;
   const lines = p.lines.map(({ drug, strength, dose, frequency, duration, instructions }) => ({ drug, strength, dose, frequency, duration, instructions }));
-  return { id: p.id, createdAt, counselledAt: p.counselledAt?.toISOString() ?? null, lines };
+  return {
+    id: p.id,
+    createdAt,
+    counselledAt: p.counselledAt?.toISOString() ?? null,
+    dispensedAt: p.dispensedAt?.toISOString() ?? null,
+    notDispensedReason: p.notDispensedReason ?? null,
+    lines,
+  };
 }
 
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -270,4 +354,11 @@ const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 export function newPatientCode(): string {
   const part = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => CROCKFORD[b % 32]).join("");
   return `NMK-${part()}-${part()}`;
+}
+
+/** The on-duty staff member with the fewest open visits; ties go to roster order (D72). */
+export function leastBusy(onDuty: string[], openVisits: Map<string, number>): string | null {
+  let best: string | null = null;
+  for (const id of onDuty) if (best === null || (openVisits.get(id) ?? 0) < (openVisits.get(best) ?? 0)) best = id;
+  return best;
 }

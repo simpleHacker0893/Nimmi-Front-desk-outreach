@@ -9,7 +9,7 @@ import { decide, isRole, type Need, type Relationship, type Role } from "./polic
 // The one authorisation path for patient data (ADR 0002, D27). Every read in lib/test-data.ts
 // starts with requireNeed or requirePatient, and this module alone writes the access log.
 
-export type Viewer = { userId: string; name: string; role: Role | null; patientId: string | null };
+export type Viewer = { userId: string; name: string; role: Role | null; patientId: string | null; nurseInCharge?: boolean };
 
 export class AccessDenied extends Error {
   constructor(
@@ -45,6 +45,12 @@ const ACTION_FOR: Record<Need, AccessAction> = {
   checkout: "checkout",
   grant: "grant_access",
   myRecord: "view_clinical",
+  notes: "view_nursing_notes",
+  writeNote: "write_nursing_note",
+  pharmacy: "view_prescription",
+  dispense: "dispense",
+  roster: "view_worklist",
+  rosterEdit: "edit_roster",
 };
 
 type LogEntry = {
@@ -88,7 +94,9 @@ export const readViewer = cache(async (): Promise<Viewer | null> => {
     patientId = patient?.id ?? null;
   }
   const name = user.fullName || [user.firstName, user.lastName].filter(Boolean).join(" ") || "Staff member";
-  return { userId: user.id, name, role, patientId };
+  // Set in the Clerk dashboard like the role; only a nurse can hold it (D75).
+  const nurseInCharge = role === "nurse" && user.publicMetadata?.nurseInCharge === true;
+  return { userId: user.id, name, role, patientId, nurseInCharge };
 });
 
 export async function getViewer(): Promise<Viewer> {
@@ -100,7 +108,7 @@ export async function getViewer(): Promise<Viewer> {
 export async function requireNeed(need: Need): Promise<Viewer> {
   const viewer = await getViewer();
   const rel: Relationship = { self: viewer.patientId !== null, assigned: false };
-  const allowed = decide(viewer.role, need, rel);
+  const allowed = decide(viewer.role, need, rel, viewer);
   await recordAccess(viewer, { action: ACTION_FOR[need], outcome: allowed ? "allowed" : "denied" });
   if (!allowed) throw new AccessDenied(need);
   return viewer;

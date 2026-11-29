@@ -21,7 +21,7 @@ vi.mock("next/navigation", () => ({
 const db = vi.hoisted(() => {
   const models = [
     "patient", "visit", "staffAssignment", "accessGrant", "accessLog", "labTest", "testEvent", "testType",
-    "triage", "referral", "doctorReport", "prescription", "medicationLine",
+    "triage", "referral", "doctorReport", "prescription", "medicationLine", "dutyShift",
   ];
   const methods = ["findUnique", "findUniqueOrThrow", "findFirst", "findMany", "create", "createMany", "update", "updateMany", "upsert", "count"];
   const client: Record<string, unknown> = {};
@@ -46,6 +46,7 @@ import {
   revokeAccess,
 } from "./test-data";
 import { AccessDenied } from "./access";
+import { dutySlot, shiftAt } from "./care";
 
 const BARAKA = {
   id: "pat_baraka34",
@@ -101,6 +102,57 @@ describe("registerPatient: reception and nurses register, deduped by phone and n
     const data = db.patient.create.mock.calls[0][0].data;
     expect(data).toMatchObject({ name: "Amani Chege", phone: "+254787538069", dateOfBirth: new Date("1992-03-01T00:00:00Z") });
     expect(data.patientCode).toMatch(/^NMK-/);
+  });
+
+  it("a new visit is given the least busy nurse and doctor on duty, so no patient is left without one (D72)", async () => {
+    signIn("user_rec", "receptionist");
+    clerk.staff.push(
+      { id: "user_nurse2", firstName: "Mary", lastName: "Atieno", publicMetadata: { role: "nurse" } },
+      { id: "user_dr2", firstName: "Ali", lastName: "Hassan", publicMetadata: { role: "doctor" } },
+    );
+    db.patient.create = vi.fn(async ({ data }: { data: Row }) => ({ id: "pat_new", patientCode: data.patientCode, visits: [{ id: "visit_new" }] }));
+    // user_nurse1 and user_drkamau already hold open visits; user_nurse2 and user_dr2 are free.
+    db.staffAssignment.findMany = vi.fn(async ({ where }: { where: Row }) =>
+      where.visitId === "visit_new" ? [] : [{ staffUserId: "user_nurse1" }, { staffUserId: "user_nurse1" }, { staffUserId: "user_drkamau" }],
+    );
+    await registerPatient({ ...input, name: "Amani Chege", confirmNew: true });
+    const assigned = db.staffAssignment.create.mock.calls.map(([a]: [{ data: Row }]) => a.data);
+    expect(assigned).toEqual([
+      { visitId: "visit_new", staffUserId: "user_nurse2", role: "nurse" },
+      { visitId: "visit_new", staffUserId: "user_dr2", role: "doctor" },
+    ]);
+  });
+
+  it("a new visit goes to the nurse and doctor on the duty roster this shift, even if busier (D75)", async () => {
+    signIn("user_rec", "receptionist");
+    clerk.staff.push(
+      { id: "user_nurse2", firstName: "Mary", lastName: "Atieno", publicMetadata: { role: "nurse" } },
+      { id: "user_dr2", firstName: "Ali", lastName: "Hassan", publicMetadata: { role: "doctor" } },
+    );
+    db.patient.create = vi.fn(async ({ data }: { data: Row }) => ({ id: "pat_new", patientCode: data.patientCode, visits: [{ id: "visit_new" }] }));
+    db.staffAssignment.findMany = vi.fn(async ({ where }: { where: Row }) =>
+      where.visitId === "visit_new" ? [] : [{ staffUserId: "user_nurse1" }, { staffUserId: "user_drkamau" }],
+    );
+    const { date } = dutySlot(new Date());
+    db.dutyShift.findMany = vi.fn(async () => [
+      { staffUserId: "user_nurse1", role: "nurse", date: new Date(`${date}T00:00:00Z`), shift: shiftAt(new Date()) },
+      { staffUserId: "user_drkamau", role: "doctor", date: new Date(`${date}T00:00:00Z`), shift: shiftAt(new Date()) },
+    ]);
+    await registerPatient({ ...input, name: "Amani Chege", confirmNew: true });
+    expect(db.staffAssignment.create.mock.calls.map(([a]: [{ data: Row }]) => a.data.staffUserId)).toEqual(["user_nurse1", "user_drkamau"]);
+  });
+
+  it("with nobody of a role on duty, it picks from every staff member of that role and warns without patient data", async () => {
+    signIn("user_rec", "receptionist");
+    db.patient.create = vi.fn(async ({ data }: { data: Row }) => ({ id: "pat_new", patientCode: data.patientCode, visits: [{ id: "visit_new" }] }));
+    db.staffAssignment.findMany = vi.fn(async () => []);
+    db.dutyShift.findMany = vi.fn(async () => []);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await registerPatient({ ...input, name: "Amani Chege", confirmNew: true });
+    expect(db.staffAssignment.create).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^No nurse on the duty roster/));
+    expect(warn.mock.calls.join(" ")).not.toMatch(/Amani|pat_new|visit_new/);
+    warn.mockRestore();
   });
 
   it("the lab cannot register, and the refusal is logged", async () => {

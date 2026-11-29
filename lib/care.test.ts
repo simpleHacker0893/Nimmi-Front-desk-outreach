@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  leastBusy,
   ageFromDateOfBirth,
   checkCheckout,
   JOURNEY,
@@ -232,5 +233,23 @@ describe("ageFromDateOfBirth (register form fills the age box)", () => {
     expect(ageFromDateOfBirth("", now)).toBeNull();
     expect(ageFromDateOfBirth("2027-01-01", now)).toBeNull();
     expect(ageFromDateOfBirth("1890-01-01", now)).toBeNull();
+  });
+});
+
+describe("leastBusy: every new visit gets the on-duty nurse and doctor with the fewest open visits", () => {
+  it("picks the one with the fewest open visits", () => {
+    expect(leastBusy(["n1", "n2", "n3"], new Map([["n1", 4], ["n2", 1], ["n3", 2]]))).toBe("n2");
+  });
+
+  it("counts someone with no open visits as free", () => {
+    expect(leastBusy(["n1", "n2"], new Map([["n1", 3]]))).toBe("n2");
+  });
+
+  it("breaks a tie by roster order, so the choice is predictable", () => {
+    expect(leastBusy(["n2", "n1"], new Map([["n1", 1], ["n2", 1]]))).toBe("n2");
+  });
+
+  it("returns null when nobody of that role is on duty", () => {
+    expect(leastBusy([], new Map())).toBeNull();
   });
 });
