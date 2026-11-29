@@ -1,4 +1,4 @@
-import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { NimmiLogo } from "@/components/nimmi-logo";
@@ -40,7 +40,7 @@ export function SiteFooter() {
   return (
   <footer className="bg-brand-navy text-white [&_:focus-visible]:outline-white" style={FOOTER_DOTS}>
     <h2 className="sr-only">Site links</h2>
-    <div className={`${WRAP} grid gap-8 pt-12 pb-8 md:grid-cols-[1.4fr_1fr_1fr]`}>
+    <div className={`${WRAP} grid gap-8 py-12 md:grid-cols-[1.4fr_1fr_1fr]`}>
       <div>
         <HomeLink>
           <NimmiLogo onDark className="h-11" />
@@ -59,17 +59,6 @@ export function SiteFooter() {
           <ExternalLink href={`${REPO}/blob/main/docs/research/hackathon-brief.md`} label="opens GitHub">Hackathon brief</ExternalLink>
         </li>
       </FooterColumn>
-    </div>
-    <div className="border-t border-white/15">
-      <div className={`${WRAP} flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between`}>
-        <p className="flex items-center gap-2 font-bold">
-          <ShieldCheck aria-hidden className="size-5 shrink-0 text-brand-gold" />
-          Synthetic data only: no real patients, tests or results.
-        </p>
-        <p className="text-white/85">
-          © 2026 Nimmi · <Link href="/sign-in" className="inline-flex min-h-11 items-center hover:text-white hover:underline">Sign in</Link>
-        </p>
-      </div>
     </div>
   </footer>
   );
