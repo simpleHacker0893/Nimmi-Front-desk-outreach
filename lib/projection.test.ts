@@ -142,8 +142,10 @@ describe("toIdentity (D40, UX §11)", () => {
     expect(JSON.stringify(id)).not.toContain("29876543");
   });
 
-  it("reception patient header adds the full phone for call-backs", () => {
-    expect(toIdentity(baraka, "receptionist", NONE, "header", NOW).phone).toBe("+254712345678");
+  it("reception patient panel masks the phone to the last 4 (D40); the full number is revealed on request", () => {
+    const id = toIdentity(baraka, "receptionist", NONE, "header", NOW);
+    expect(id.phoneLast4).toBe("5678");
+    expect(id.phone).toBeUndefined();
   });
 
   it("accounts sees name and code only", () => {

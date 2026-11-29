@@ -1,6 +1,8 @@
 "use client";
 
+import { Receipt } from "lucide-react";
 import { useActionState, useState } from "react";
+import { Button } from "@/components/button";
 import { moveTest } from "@/app/actions";
 import { Dialog } from "@/components/dialog";
 import { formatKes } from "@/components/format";
@@ -26,13 +28,9 @@ export function MarkPaid({ id, test, patient, priceKes }: { id: string; test: st
   const error = state && !state.ok ? (state.error === "VALIDATION" ? "Choose how it was paid." : state.message) : null;
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex min-h-11 items-center rounded-md bg-accent px-4 font-bold whitespace-nowrap text-accent-ink hover:brightness-110"
-      >
+      <Button variant="secondary" size="sm" icon={Receipt} aria-label={`Mark paid for ${patient}, ${test}`} onClick={() => setOpen(true)}>
         Mark paid
-      </button>
+      </Button>
       <Dialog title={`Mark ${test} for ${patient} as paid`} open={open} onClose={() => setOpen(false)} action={action} confirmLabel="Mark paid">
         <div className="space-y-4">
           <p>

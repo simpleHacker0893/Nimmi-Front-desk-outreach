@@ -4,8 +4,11 @@
 export const ROLES = ["patient", "receptionist", "nurse", "doctor", "lab_technician", "accounts_officer"] as const;
 export type Role = (typeof ROLES)[number];
 
-/** The viewer's relationship to one patient: it is them, or they are an assigned clinician on an open assignment. */
-export type Relationship = { self: boolean; assigned: boolean };
+/**
+ * The viewer's relationship to one patient: it is them, they are an assigned clinician on an open
+ * assignment, or they hold an active access grant (read-only: a grant never lets anyone act).
+ */
+export type Relationship = { self: boolean; assigned: boolean; granted?: boolean };
 
 export type Need =
   | "search"
@@ -14,14 +17,29 @@ export type Need =
   | "billing"
   | "myPatients"
   | "myTests"
+  | "byTest"
+  | "callPatient"
   | "status"
   | "value"
-  | "move";
+  | "move"
+  | "clinical"
+  | "report"
+  | "prescribe"
+  | "refer"
+  | "referral"
+  | "counsel"
+  | "register"
+  | "triage"
+  | "visits"
+  | "checkout"
+  | "grant"
+  | "myRecord";
 
 type Rule = (rel: Relationship) => boolean;
 const always: Rule = () => true;
 const self: Rule = (rel) => rel.self;
 const assigned: Rule = (rel) => rel.assigned;
+const reads: Rule = (rel) => rel.assigned || rel.granted === true;
 
 /**
  * The access matrix (prd §4, 02-design §2). A missing cell means denied.
@@ -29,11 +47,48 @@ const assigned: Rule = (rel) => rel.assigned;
  * Lab "value" covers tests on the bench; the bench query limits which tests those are.
  */
 const MATRIX: Record<Role, Partial<Record<Need, Rule>>> = {
-  patient: { status: self, value: self, myTests: self },
-  receptionist: { search: always, worklist: always, status: always },
-  nurse: { search: always, worklist: always, status: always, value: assigned, myPatients: always, move: assigned },
-  doctor: { status: assigned, value: assigned, myPatients: always, move: assigned },
-  lab_technician: { value: always, bench: always, move: always },
+  patient: { status: self, value: self, myTests: self, clinical: self, grant: self, myRecord: self },
+  receptionist: {
+    search: always,
+    worklist: always,
+    byTest: always,
+    status: always,
+    callPatient: always,
+    register: always,
+    visits: always,
+    checkout: always,
+  },
+  nurse: {
+    search: always,
+    worklist: always,
+    byTest: always,
+    status: always,
+    callPatient: always,
+    value: reads,
+    myPatients: always,
+    move: assigned,
+    clinical: reads,
+    counsel: assigned,
+    referral: assigned,
+    register: always,
+    triage: always,
+    visits: always,
+    checkout: assigned,
+  },
+  doctor: {
+    status: reads,
+    value: reads,
+    myPatients: always,
+    move: assigned,
+    clinical: reads,
+    report: assigned,
+    prescribe: assigned,
+    refer: assigned,
+    referral: assigned,
+    checkout: assigned,
+    grant: assigned,
+  },
+  lab_technician: { value: always, bench: always, byTest: always, move: always },
   accounts_officer: { billing: always, move: always },
 };
 
@@ -57,8 +112,8 @@ export function testNameFor(role: Role | null, rel: Relationship, name: string, 
   if (!sensitive) return name;
   const sees =
     role === "lab_technician" ||
-    (role === "doctor" && rel.assigned) ||
-    (role === "nurse" && rel.assigned) ||
+    (role === "doctor" && reads(rel)) ||
+    (role === "nurse" && reads(rel)) ||
     (role === "patient" && rel.self);
   return sees ? name : CONFIDENTIAL_TEST_NAME;
 }
@@ -76,9 +131,10 @@ export function identityView(role: Role | null, rel: Relationship, where: "list"
   switch (role) {
     case "receptionist":
     case "nurse":
-      return { ageSex: true, phone: where === "header" ? "full" : "last4", nationalId: "last4", sha: "last4" };
+      // The full number only via revealPhoneToCall, which logs it (D40).
+      return { ageSex: true, phone: "last4", nationalId: "last4", sha: "last4" };
     case "doctor":
-      return rel.assigned ? { ageSex: true, phone: "full", nationalId: "last4", sha: "last4" } : HIDDEN;
+      return reads(rel) ? { ageSex: true, phone: "full", nationalId: "last4", sha: "last4" } : HIDDEN;
     case "patient":
       return rel.self ? { ageSex: true, phone: "full", nationalId: "last4", sha: "last4" } : HIDDEN;
     case "lab_technician":
@@ -94,22 +150,29 @@ export type NavItem = { href: string; label: string; icon: string };
 
 export const NAV: Record<Role, NavItem[]> = {
   receptionist: [
-    { href: "/reception", label: "Where's my result?", icon: "Search" },
+    { href: "/reception", label: "Find a patient", icon: "Search" },
+    { href: "/reception/today", label: "Today's patients", icon: "CalendarDays" },
     { href: "/reception/worklist", label: "Old & missing", icon: "TriangleAlert" },
+    { href: "/reception/ready", label: "Ready for patient", icon: "CircleCheck" },
+    { href: "/reception/sent-back", label: "Sent back", icon: "Undo2" },
+    { href: "/reception/by-test", label: "Browse by test", icon: "FlaskConical" },
   ],
   nurse: [
-    { href: "/nurse", label: "Where's my result?", icon: "Search" },
+    { href: "/nurse", label: "Find a patient", icon: "Search" },
     { href: "/nurse/my-patients", label: "My patients", icon: "Users" },
     { href: "/nurse/collect", label: "Collect samples", icon: "TestTube" },
     { href: "/nurse/worklist", label: "Old & missing", icon: "TriangleAlert" },
+    { href: "/nurse/by-test", label: "Browse by test", icon: "FlaskConical" },
   ],
   lab_technician: [
     { href: "/lab", label: "Bench queue", icon: "FlaskConical" },
     { href: "/lab/verify", label: "To verify", icon: "CircleCheck" },
     { href: "/lab/sent-back", label: "Sent back", icon: "Undo2" },
+    { href: "/lab/by-test", label: "Browse by test", icon: "Layers" },
   ],
   doctor: [
     { href: "/doctor", label: "New results", icon: "Inbox" },
+    { href: "/doctor/sensitive", label: "Sensitive to release", icon: "ShieldAlert" },
     { href: "/doctor/patients", label: "My patients", icon: "Users" },
   ],
   accounts_officer: [
@@ -118,6 +181,7 @@ export const NAV: Record<Role, NavItem[]> = {
   ],
   patient: [
     { href: "/patient", label: "My tests", icon: "List" },
+    { href: "/patient/ready", label: "Results ready", icon: "CircleCheck" },
     { href: "/patient/details", label: "My details", icon: "User" },
   ],
 };

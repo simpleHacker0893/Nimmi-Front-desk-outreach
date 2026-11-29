@@ -1,6 +1,8 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import { Atkinson_Hyperlegible_Mono, Atkinson_Hyperlegible_Next } from "next/font/google";
+import { ForgetOnSignOut } from "@/components/shell";
+import { ToastProvider } from "@/components/toast";
 import "./globals.css";
 
 // Atkinson Hyperlegible: drawn for low-vision readers, so 0/O, 1/l/I and 5/S stay distinct
@@ -23,7 +25,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: prePaint }} />
       </head>
       <body className="flex min-h-full flex-col">
-        <ClerkProvider>{children}</ClerkProvider>
+        <ClerkProvider>
+          <ForgetOnSignOut />
+          <ToastProvider>{children}</ToastProvider>
+        </ClerkProvider>
       </body>
     </html>
   );

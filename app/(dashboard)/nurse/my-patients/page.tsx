@@ -55,7 +55,7 @@ async function Patients() {
         ),
       },
       sort: { age: patient.age ?? 0, waiting },
-      action: { label: "Open", href: `/nurse/patients/${patient.id}` },
+      action: { label: "Open", href: `/nurse/patients/${patient.id}`, ariaLabel: `Open ${patient.name}` },
     };
   });
   return <DataTable caption={CAPTION} columns={COLUMNS} rows={rows} emptyText={EMPTY} />;

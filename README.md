@@ -129,7 +129,9 @@ Design detail: [`docs/handoffs/NIM-1/02-design.md`](docs/handoffs/NIM-1/02-desig
 
 ## Ask Nimmi and its guardrails (in progress)
 
-**Status: being built now (decision D55).** "Ask Nimmi" is a text assistant that answers status questions such as "where is Baraka's full blood count?" for the signed-in user. It uses an open NVIDIA/Hugging Face language model (Nemotron, D47); voice in Kiswahili and English comes later (D45–D46).
+**Status: being built now (decision D55).** "Ask Nimmi" is a text assistant that answers status questions such as "where is Baraka's full blood count?" for the signed-in user. It uses an open NVIDIA/Hugging Face language model (Nemotron, D47).
+
+**Voice (D45–D46).** The panel has a mic button and an English/Kiswahili toggle. Speech-to-text is [`microsoft/paza-whisper-large-v3-turbo`](https://huggingface.co/microsoft/paza-whisper-large-v3-turbo) (MIT) and Kiswahili read-aloud is [`facebook/mms-tts-swh`](https://huggingface.co/facebook/mms-tts-swh) (CC-BY-NC, proof of concept only), each on a Hugging Face Inference Endpoint. The transcript is shown and goes through exactly the same guardrails as a typed question; answers stay English (D44). Without the endpoints, the panel falls back to the browser's own speech recognition and speech synthesis. Setup: [`docs/research/llm-guardrails.md#voice`](docs/research/llm-guardrails.md#voice).
 
 The guardrails are layered so that no single rail is trusted on its own:
 
@@ -165,6 +167,7 @@ Environment variable **names** (values are never committed; see `.env.example`):
 | `SMS_API_KEY`, `SMS_USERNAME`, `SMS_SENDER_ID` | Real SMS for patient codes (not used yet; codes are simulated) |
 | `DEMO_MODE` | `true` turns on one-click demo sign-in. Leave unset in any real deployment |
 | `NVIDIA_API_KEY` | Optional, for Ask Nimmi's model-based rails (D55, in progress) |
+| `HF_TOKEN`, `HF_ASR_ENDPOINT`, `HF_TTS_ENDPOINT` | Optional, Ask Nimmi voice on Hugging Face Inference Endpoints; unset = browser speech |
 
 Staff roles are set in the Clerk dashboard as `publicMetadata.role`: one of `receptionist`, `nurse`, `doctor`, `lab_technician`, `accounts_officer`, `patient`. A user with no role or an unknown role sees no patient data anywhere.
 

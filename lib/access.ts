@@ -28,9 +28,23 @@ const ACTION_FOR: Record<Need, AccessAction> = {
   billing: "view_worklist",
   myPatients: "view_worklist",
   myTests: "view_worklist",
+  byTest: "view_worklist",
+  callPatient: "view_status", // closest existing action; see build-backend open questions
   status: "view_status",
   value: "view_value",
   move: "change_step",
+  clinical: "view_clinical",
+  report: "write_report",
+  prescribe: "prescribe",
+  refer: "refer",
+  referral: "update_referral",
+  counsel: "counsel",
+  register: "register_patient",
+  triage: "record_triage",
+  visits: "view_worklist",
+  checkout: "checkout",
+  grant: "grant_access",
+  myRecord: "view_clinical",
 };
 
 type LogEntry = {
@@ -88,14 +102,22 @@ export async function requireNeed(need: Need): Promise<Viewer> {
 export async function relationshipTo(viewer: Viewer, patient: { id: string; clerkUserId: string | null }): Promise<Relationship> {
   const self = viewer.role === "patient" && patient.clerkUserId === viewer.userId;
   let assigned = false;
+  let granted = false;
   if (viewer.role === "doctor" || viewer.role === "nurse") {
-    const open = await db.staffAssignment.findFirst({
-      where: { staffUserId: viewer.userId, endedAt: null, visit: { patientId: patient.id } },
-      select: { id: true },
-    });
+    const [open, grant] = await Promise.all([
+      db.staffAssignment.findFirst({
+        where: { staffUserId: viewer.userId, endedAt: null, visit: { patientId: patient.id } },
+        select: { id: true },
+      }),
+      db.accessGrant.findFirst({
+        where: { staffUserId: viewer.userId, patientId: patient.id, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+        select: { id: true },
+      }),
+    ]);
     assigned = open !== null;
+    granted = grant !== null;
   }
-  return { self, assigned };
+  return { self, assigned, granted };
 }
 
 // The log row is written before returning or throwing. An unknown patient also throws, so ids can't be probed.

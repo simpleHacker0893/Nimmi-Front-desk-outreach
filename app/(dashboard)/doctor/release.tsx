@@ -1,11 +1,12 @@
 "use client";
 
+import { Send } from "lucide-react";
 import { useActionState, useState } from "react";
+import { Button } from "@/components/button";
 import { moveTest } from "@/app/actions";
 import { Dialog } from "@/components/dialog";
 import { useToast } from "@/components/toast";
 
-const PRIMARY = "inline-flex min-h-11 items-center rounded-md bg-accent px-4 font-bold text-accent-ink hover:brightness-110 disabled:opacity-50";
 
 export function Release({ id, test, patient, sensitive }: { id: string; test: string; patient: string; sensitive: boolean }) {
   const toast = useToast();
@@ -24,13 +25,13 @@ export function Release({ id, test, patient, sensitive }: { id: string; test: st
   if (!sensitive)
     return (
       <form action={action}>
-        <button type="submit" disabled={pending} className={PRIMARY}>Release to patient</button>
+        <Button type="submit" icon={Send} pending={pending}>Release to patient</Button>
         {error}
       </form>
     );
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>Release sensitive result…</button>
+      <Button icon={Send} onClick={() => setOpen(true)}>Release sensitive result…</Button>
       <Dialog
         title="Release a sensitive result?"
         open={open}

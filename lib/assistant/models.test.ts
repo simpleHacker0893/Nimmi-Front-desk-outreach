@@ -10,7 +10,7 @@ describe("checkSafety (NemoGuard content safety)", () => {
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
     const body = JSON.parse(init.body as string);
-    expect(body.model).toBe("nvidia/llama-3.1-nemoguard-8b-content-safety");
+    expect(body.model).toBe("nvidia/nemotron-3.5-lightning-30b-a3b");
     expect(body.messages[0].content).toContain("user: Where is my FBC?");
     expect(body.messages[0].content).toContain("response: agent: It is in analysis.");
   });
@@ -33,7 +33,7 @@ describe("chat (Nemotron)", () => {
     expect(reply).toBe("Baraka's FBC is in analysis.");
     const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
     expect(body).toMatchObject({
-      model: "nvidia/nemotron-3-super-120b-a12b",
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       chat_template_kwargs: { enable_thinking: false },
       messages: [{ role: "user", content: "Where is Baraka's FBC?" }],
     });
@@ -75,8 +75,8 @@ describe("modelConfig", () => {
   it("is off with no NVIDIA_API_KEY, and defaults to Nemotron and NemoGuard", () => {
     expect(modelConfig({})).toEqual({
       apiKey: null,
-      chatModel: "nvidia/nemotron-3-super-120b-a12b",
-      safetyModel: "nvidia/llama-3.1-nemoguard-8b-content-safety",
+      chatModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      safetyModel: "nvidia/nemotron-3.5-lightning-30b-a3b",
     });
   });
 

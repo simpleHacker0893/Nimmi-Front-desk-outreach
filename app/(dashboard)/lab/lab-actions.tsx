@@ -1,6 +1,7 @@
 "use client";
 
-import { Lock } from "lucide-react";
+import { FlaskConical, Lock, PenLine, TestTube, Undo2 } from "lucide-react";
+import { Button } from "@/components/button";
 import { useActionState, useState } from "react";
 import { moveTest } from "@/app/actions";
 import { Dialog } from "@/components/dialog";
@@ -10,8 +11,6 @@ import type { TestStep } from "@/lib/tests";
 
 type Props = { id: string; step: TestStep; test: string; patient: string; code: string; sensitive: boolean; doctor: string };
 
-const PRIMARY = "inline-flex min-h-11 items-center rounded-md bg-accent px-4 font-bold whitespace-nowrap text-accent-ink hover:brightness-110 disabled:opacity-50";
-const SECONDARY = "inline-flex min-h-11 items-center rounded-md border border-line-strong px-4 font-bold whitespace-nowrap hover:bg-sunken";
 const REASONS = ["haemolysed", "clotted", "insufficient_volume", "mislabelled", "wrong_tube"] as const;
 
 function Alert({ message }: { message?: string }) {
@@ -23,17 +22,27 @@ export function LabActions(p: Props) {
   const canSendBack = p.step === "sample_collected" || p.step === "in_analysis";
   return (
     <div className="flex flex-wrap items-start gap-2">
-      {next?.to === "verified" ? <EnterResult {...p} /> : next && <Advance id={p.id} to={next.to} label={next.label} />}
+      {next?.to === "verified" ? <EnterResult {...p} /> : next && <Advance {...p} to={next.to} label={next.label} />}
       {canSendBack && <SendBack {...p} />}
     </div>
   );
 }
 
-function Advance({ id, to, label }: { id: string; to: TestStep; label: string }) {
+function Advance({ id, to, label, patient, test }: Props & { to: TestStep; label: string }) {
   const [state, action, pending] = useActionState(() => moveTest({ labTestId: id, to }), null);
+  const collect = to === "sample_collected";
   return (
     <form action={action}>
-      <button type="submit" disabled={pending} className={PRIMARY}>{label}</button>
+      <Button
+        type="submit"
+        variant="secondary"
+        size="sm"
+        pending={pending}
+        icon={collect ? TestTube : FlaskConical}
+        aria-label={`${collect ? "Mark sample collected" : label} for ${patient}, ${test}`}
+      >
+        {collect ? "Collect" : label}
+      </Button>
       {state && !state.ok && <Alert message={state.message} />}
     </form>
   );
@@ -53,7 +62,9 @@ function EnterResult({ id, test, patient, code, sensitive, doctor }: Props) {
   const error = state && !state.ok ? (state.error === "VALIDATION" ? "Fill in every field before verifying." : state.message) : undefined;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>Enter result</button>
+      <Button variant="secondary" size="sm" icon={PenLine} aria-label={`Enter result for ${patient}, ${test}`} onClick={() => setOpen(true)}>
+        Enter result
+      </Button>
       <Dialog title={`${test} · ${patient} · ${code}`} open={open} onClose={() => setOpen(false)} action={action} confirmLabel="Save and verify">
         <div className="space-y-4">
           {sensitive && (
@@ -79,7 +90,7 @@ function EnterResult({ id, test, patient, code, sensitive, doctor }: Props) {
   );
 }
 
-function SendBack({ id, test }: Props) {
+function SendBack({ id, test, patient }: Props) {
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const [state, action] = useActionState(async (_: unknown, form: FormData) => {
@@ -94,7 +105,9 @@ function SendBack({ id, test }: Props) {
   const error = state && !state.ok ? (state.error === "VALIDATION" ? "Choose a reason." : state.message) : undefined;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={SECONDARY}>Send back</button>
+      <Button variant="ghost" size="sm" icon={Undo2} aria-label={`Send back ${test} for ${patient}`} onClick={() => setOpen(true)}>
+        Send back
+      </Button>
       <Dialog title={`Send back ${test}?`} open={open} onClose={() => setOpen(false)} action={action} confirmLabel="Send back" safe>
         <fieldset className="space-y-2">
           <legend className="mb-2 font-bold">Why?</legend>

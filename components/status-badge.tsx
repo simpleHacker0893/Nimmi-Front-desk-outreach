@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import type { Flag, TestStep } from "@/lib/tests";
 import { formatDuration, spokenDuration } from "./format";
+import type { Urgency } from "./urgency";
 
 export const MAIN_STEPS = [
   "ordered", "paid", "sample_collected", "in_analysis", "verified", "released_to_doctor", "released_to_patient",
@@ -29,13 +30,17 @@ const STEP_TONE: Partial<Record<TestStep, string>> = {
   cancelled: "border-line bg-sunken text-muted line-through",
 };
 
-type Props = { step: TestStep; flag?: Flag; minutesLate?: number | null };
+type Props = { step: TestStep; flag?: Flag; minutesLate?: number | null; plain?: boolean };
 
-export function StatusBadge({ step, flag = "ok", minutesLate }: Props) {
+const NEUTRAL = "border-line-strong/50 bg-raised text-ink";
+
+/** plain: the step only, for rows where an UrgencyPill already carries the alarm (and says "Sent back"). */
+export function StatusBadge({ step, flag = "ok", minutesLate, plain }: Props) {
+  if (plain && step === "sent_back") return null;
   const { label, Icon } = STEP_META[step];
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      <span className={`${PILL} ${STEP_TONE[step] ?? "border-line-strong/50 bg-raised text-ink"}`}>
+      <span className={`${PILL} ${STEP_TONE[step] ?? NEUTRAL}`}>
         <Icon aria-hidden className="size-4 shrink-0" />
         {label}
       </span>
@@ -62,5 +67,15 @@ export function FlagBadge({ flag, minutesLate }: { flag: Flag; minutesLate?: num
         </span>
       )}
     </>
+  );
+}
+
+export function UrgencyPill({ urgency, minutesLate }: { urgency: Urgency | null; minutesLate?: number | null }) {
+  if (urgency !== "sent_back") return urgency ? <FlagBadge flag={urgency} minutesLate={minutesLate} /> : null;
+  return (
+    <span className={`${PILL} border-sentback/40 bg-sentback-soft text-sentback`}>
+      <Undo2 aria-hidden className="size-4 shrink-0" />
+      Sent back
+    </span>
   );
 }

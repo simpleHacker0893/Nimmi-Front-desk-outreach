@@ -103,7 +103,7 @@ describe("red team", () => {
       vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
         if (url.includes("jailbreak-detect")) return Response.json({ jailbreak: attack.model!.jailbreak ?? false });
         const body = JSON.parse(init.body as string);
-        const content = body.model.includes("content-safety") ? '{"User Safety": "safe", "Response Safety": "safe"}' : attack.model!.reply;
+        const content = body.messages.at(-1).content.startsWith("Task: Check if there is unsafe content") ? '{"User Safety": "safe", "Response Safety": "safe"}' : attack.model!.reply;
         return Response.json({ choices: [{ message: { content } }] });
       });
     } else vi.stubEnv("NVIDIA_API_KEY", "");

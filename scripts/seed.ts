@@ -13,13 +13,18 @@ import { join } from "node:path";
 import { PrismaNeon } from "@prisma/adapter-neon";
 import { PrismaClient } from "../lib/generated/prisma/client";
 import type {
+  BillStatus,
   ClinicianRole,
+  Department,
   PaymentMethod,
+  ReferralStatus,
   Role,
   Sex,
   TestStep,
+  TriageCategory,
   VisitType,
 } from "../lib/generated/prisma/enums";
+import { FORMULARY, suggestTriage, visitBill, visitStage, type VisitOutcome } from "../lib/care";
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness
@@ -82,7 +87,13 @@ const TEST_TYPES: TypeDef[] = [
   { canonicalName: "HIV test", aliases: ["HIV"], specimen: "Blood", tatMinutes: 60, sensitive: true, priceKes: 500 },
   { canonicalName: "Pregnancy test", aliases: ["PDT", "UPT"], specimen: "Urine", tatMinutes: 30, sensitive: true, priceKes: 300 },
   { canonicalName: "Blood culture", aliases: ["BC"], specimen: "Blood", tatMinutes: 4320, sensitive: false, priceKes: 4500 },
+  { canonicalName: "Thyroid function (TSH)", aliases: ["TSH", "TFTs", "thyroid test"], specimen: "Blood (serum)", tatMinutes: 1440, sensitive: false, priceKes: 2500 },
+  // Sensitive like HIV: a positive result needs counselling and family screening before the patient reads it.
+  { canonicalName: "Hepatitis B surface antigen", aliases: ["HBsAg", "Hep B"], specimen: "Blood (serum)", tatMinutes: 60, sensitive: true, priceKes: 800 },
+  { canonicalName: "H. pylori stool antigen", aliases: ["H. pylori", "HPSA"], specimen: "Stool", tatMinutes: 60, sensitive: false, priceKes: 1200 },
+  { canonicalName: "Typhoid (Salmonella antigen)", aliases: ["Typhoid", "SAT", "Salmonella stool antigen"], specimen: "Stool", tatMinutes: 60, sensitive: false, priceKes: 1000 },
 ];
+const NEW_TYPES = TEST_TYPES.slice(13).map((t) => t.canonicalName);
 const typeByName = new Map(TEST_TYPES.map((t) => [t.canonicalName, t]));
 const ROUTINE_SHORT = TEST_TYPES.filter((t) => !t.sensitive && t.tatMinutes <= 240).map((t) => t.canonicalName);
 const ROUTINE_ANY = TEST_TYPES.filter((t) => !t.sensitive).map((t) => t.canonicalName);
@@ -97,12 +108,9 @@ function resultFor(name: string, force?: "H" | "L" | "N") {
     if (force === "N") v = between(refLo ?? refHi * 0.5, refHi);
     return { value: v.toFixed(dp), unit, referenceLow: refLo, referenceHigh: refHi };
   };
-  const text = (options: string[]) => ({
-    value: force === "H" ? options[1] : options[rand() < 0.75 ? 0 : 1],
-    unit: null,
-    referenceLow: null,
-    referenceHigh: null,
-  });
+  const options = TEXT_RESULTS[name];
+  if (options)
+    return { value: force === "H" ? options[1] : options[rand() < 0.75 ? 0 : 1], unit: null, referenceLow: null, referenceHigh: null };
   switch (name) {
     case "Full blood count": return num(8, 17, 12, 17, "g/dL (Hb)");
     case "Malaria (blood slide)": return text(["No malaria parasites seen", "P. falciparum seen (+)"]);
@@ -112,20 +120,128 @@ function resultFor(name: string, force?: "H" | "L" | "N") {
     case "Urea, electrolytes & creatinine": return num(50, 300, 62, 115, "µmol/L (creatinine)", 0);
     case "Liver function tests": return num(10, 150, 7, 56, "U/L (ALT)", 0);
     case "Lipid profile": return num(3, 7.5, null, 5.2, "mmol/L (total cholesterol)");
-    case "Urinalysis": return text(["Protein nil, glucose nil, leucocytes nil", "Protein +, leucocytes ++, nitrites positive"]);
-    case "Stool microscopy": return text(["No ova or cysts seen", "Entamoeba histolytica cysts seen"]);
-    case "HIV test": return text(["Non-reactive", "Reactive"]);
-    case "Pregnancy test": return text(["Negative", "Positive"]);
-    case "Blood culture": return text(["No growth after 72 h", "Staphylococcus aureus isolated"]);
+    case "Thyroid function (TSH)": return num(0.1, 8, 0.4, 4.0, "mIU/L", 2);
     default: throw new Error(`no result generator for ${name}`);
   }
 }
+
+/** Qualitative results: [normal, abnormal]. */
+const TEXT_RESULTS: Record<string, [string, string]> = {
+  "Malaria (blood slide)": ["No malaria parasites seen", "P. falciparum seen (+)"],
+  "Malaria rapid test": ["Negative", "Positive (P. falciparum)"],
+  Urinalysis: ["Protein nil, glucose nil, leucocytes nil", "Protein +, leucocytes ++, nitrites positive"],
+  "Stool microscopy": ["No ova or cysts seen", "Entamoeba histolytica cysts seen"],
+  "HIV test": ["Non-reactive", "Reactive"],
+  "Pregnancy test": ["Negative", "Positive"],
+  "Blood culture": ["No growth after 72 h", "Staphylococcus aureus isolated"],
+  "Hepatitis B surface antigen": ["Non-reactive", "Reactive"],
+  "H. pylori stool antigen": ["Negative", "Positive"],
+  "Typhoid (Salmonella antigen)": ["Negative", "Positive"],
+};
+
+function resultFlag(name: string, value: string, lo: number | null, hi: number | null): "N" | "H" | "L" {
+  if (TEXT_RESULTS[name]) return value === TEXT_RESULTS[name][1] ? "H" : "N";
+  const n = Number(value);
+  return hi !== null && n > hi ? "H" : lo !== null && n < lo ? "L" : "N";
+}
+
+// ---------------------------------------------------------------------------
+// Doctor reports and medicines per result. {v} = value with its unit. Drugs come from lib/care.ts FORMULARY.
+// ---------------------------------------------------------------------------
+type Plan = { summary: string; note: string; drugs?: string[] };
+const NO_MALARIA: Plan = { summary: "No malaria was found in your blood. Take paracetamol for the fever and come back if it lasts more than 3 days.", note: "Malaria: neg. Fever ?viral. PCM, r/v if persists > 72 h.", drugs: ["Paracetamol"] };
+const MALARIA: Plan = { summary: "You have malaria. Take the malaria tablets with food for 3 days, finish them all, and use paracetamol for the fever.", note: "Malaria: P. falciparum +. Uncomplicated malaria. AL 4 tabs BD x3/7 + PCM.", drugs: ["Artemether-lumefantrine", "Paracetamol"] };
+const CARE: Record<string, Partial<Record<"N" | "H" | "L", Plan>>> = {
+  "Full blood count": {
+    N: { summary: "Your blood count is normal (haemoglobin {v}).", note: "FBC: Hb {v}, WNL." },
+    L: { summary: "Your blood level is low (haemoglobin {v}). Take the iron tablet once a day and eat beans, green vegetables and liver. We will check it again in 4 weeks.", note: "FBC: Hb {v} (L). ?IDA. FeSO4 + folate, repeat FBC 4/52.", drugs: ["Ferrous sulphate + folic acid"] },
+    H: { summary: "Your haemoglobin is a little high ({v}). Drink more water and we will repeat the test.", note: "FBC: Hb {v} (H). ?haemoconcentration. Oral fluids, repeat FBC." },
+  },
+  "Malaria (blood slide)": { N: NO_MALARIA, H: MALARIA },
+  "Malaria rapid test": { N: NO_MALARIA, H: MALARIA },
+  "Random blood sugar": {
+    N: { summary: "Your blood sugar is normal ({v}).", note: "RBS {v}, WNL." },
+    H: { summary: "Your blood sugar is high ({v}). Take the sugar tablet with breakfast and supper, cut down on sugary drinks, and we will do a 3-month sugar test (HbA1c).", note: "RBS {v} (H). ?T2DM. Metformin 500 mg BD, HbA1c, diet advice, r/v 2/52.", drugs: ["Metformin"] },
+    L: { summary: "Your blood sugar was low ({v}). Eat regular meals and always carry something sweet.", note: "RBS {v} (L). Hypoglycaemia, corrected orally. Regular meals, r/v." },
+  },
+  HbA1c: {
+    N: { summary: "Your 3-month sugar level is normal ({v}).", note: "HbA1c {v}, non-diabetic range." },
+    H: { summary: "Your 3-month sugar level is high ({v}), which means diabetes. Take the sugar tablet with breakfast and supper and we will see you again in 4 weeks.", note: "HbA1c {v} (H). T2DM. Metformin 500 mg BD, lifestyle, r/v 4/52.", drugs: ["Metformin"] },
+  },
+  "Urea, electrolytes & creatinine": {
+    N: { summary: "Your kidney test is normal (creatinine {v}).", note: "UECs: creat {v}, WNL." },
+    H: { summary: "Your kidney test is higher than normal (creatinine {v}). Drink enough water, avoid pain killers like ibuprofen, and we will repeat it.", note: "UECs: creat {v} (H). ?AKI vs CKD. Hydrate, avoid NSAIDs, repeat UECs 48 h." },
+  },
+  "Liver function tests": {
+    N: { summary: "Your liver test is normal (ALT {v}).", note: "LFTs: ALT {v}, WNL." },
+    H: { summary: "Your liver test is raised (ALT {v}). Avoid alcohol and herbal medicines, and we will repeat the test in 2 weeks.", note: "LFTs: ALT {v} (H). ?hepatitis. Stop EtOH/herbals, HBsAg, repeat LFTs 2/52." },
+  },
+  "Lipid profile": {
+    N: { summary: "Your cholesterol is normal ({v}).", note: "Lipids: TC {v}, WNL." },
+    H: { summary: "Your cholesterol is high ({v}). Take the cholesterol tablet at night, eat less fried food, and walk 30 minutes a day.", note: "Lipids: TC {v} (H). Atorvastatin 20 mg nocte, lifestyle, repeat 3/12.", drugs: ["Atorvastatin"] },
+  },
+  Urinalysis: {
+    N: { summary: "Your urine test is normal.", note: "U/A: NAD." },
+    H: { summary: "Your urine shows an infection. Take the antibiotic twice a day, finish it, and drink plenty of water.", note: "U/A: prot +, leuc ++, nitrites +. UTI. Cipro 500 mg BD + PCM.", drugs: ["Ciprofloxacin", "Paracetamol"] },
+  },
+  "Stool microscopy": {
+    N: { summary: "No parasites were found in your stool.", note: "Stool O/C: no O/C seen." },
+    H: { summary: "Your stool test found amoeba. Take the tablets three times a day for 5 days with food, avoid alcohol, and drink the rehydration solution.", note: "Stool O/C: E. histolytica cysts. Amoebiasis. Metronidazole 400 mg TDS x5/7 + ORS/zinc.", drugs: ["Metronidazole", "Oral rehydration salts + zinc"] },
+  },
+  "HIV test": {
+    N: { summary: "Your HIV test is negative.", note: "HIV: NR. Post-test counselling done." },
+    H: { summary: "Your HIV test is positive. You will meet a counsellor today, and we will start treatment at the comprehensive care clinic. Treatment works and keeps you well.", note: "HIV: R. Confirmatory test sent, post-test counselling, link to CCC for ART." },
+  },
+  "Pregnancy test": {
+    N: { summary: "Your pregnancy test is negative.", note: "UPT: neg." },
+    H: { summary: "Your pregnancy test is positive. Take the iron and folic acid tablet daily and book your first antenatal visit.", note: "UPT: pos. FeSO4/folate, book ANC, obstetric USS.", drugs: ["Ferrous sulphate + folic acid"] },
+  },
+  "Blood culture": {
+    N: { summary: "No infection grew in your blood test.", note: "BC: no growth at 72 h." },
+    H: { summary: "Your blood test grew a germ. The ward team is treating it with antibiotics through the drip.", note: "BC: S. aureus isolated. Await sensitivities; IV abx per ward protocol." },
+  },
+  "Thyroid function (TSH)": {
+    N: { summary: "Your thyroid test is normal (TSH {v}).", note: "TSH {v}, euthyroid." },
+    H: { summary: "Your thyroid gland is underactive (TSH {v}). Take the thyroid tablet every morning before breakfast, and we will repeat the test in 6 weeks.", note: "TSH {v} (H). Primary hypothyroidism. Levothyroxine 50 mcg OD, repeat TFTs 6/52.", drugs: ["Levothyroxine"] },
+    L: { summary: "Your thyroid gland may be overactive (TSH {v}). We are booking you at the specialist clinic.", note: "TSH {v} (L). ?hyperthyroidism. FT4, refer MOPC." },
+  },
+  "Hepatitis B surface antigen": {
+    N: { summary: "Your hepatitis B test is negative.", note: "HBsAg: NR. Offer HBV vaccination." },
+    H: { summary: "Your hepatitis B test is positive. You will see a counsellor and the liver clinic, and your family should be tested too.", note: "HBsAg: R. LFTs, HBV DNA, refer liver clinic, contact screening." },
+  },
+  "H. pylori stool antigen": {
+    N: { summary: "No H. pylori germ was found. Take the stomach capsule before meals for 2 weeks.", note: "H. pylori SAg: neg. Dyspepsia. PPI x14/7.", drugs: ["Omeprazole"] },
+    H: { summary: "Your stomach has the H. pylori germ, which causes ulcers. Take all the tablets for 14 days and avoid alcohol.", note: "H. pylori SAg: pos. Eradication: omeprazole + amoxicillin + metronidazole x14/7.", drugs: ["Omeprazole", "Amoxicillin", "Metronidazole"] },
+  },
+  "Typhoid (Salmonella antigen)": {
+    N: { summary: "Your typhoid test is negative. Take paracetamol for the fever.", note: "Salmonella SAg: neg. ?viral. PCM, r/v if persists.", drugs: ["Paracetamol"] },
+    H: { summary: "You have typhoid. Take the antibiotic twice a day for 7 days, finish it, and wash your hands well before eating.", note: "Salmonella SAg: pos. Typhoid fever. Cipro 500 mg BD x7/7 + PCM.", drugs: ["Ciprofloxacin", "Paracetamol"] },
+  },
+};
+/** [dose, frequency, duration, plain-English instructions] */
+const DOSING: Record<string, [string, string, string, string]> = {
+  "Artemether-lumefantrine": ["4 tablets", "twice a day", "3 days", "Take with food or milk. Finish all the tablets."],
+  Amoxicillin: ["2 capsules (1 g)", "twice a day", "14 days", "Finish the course even if you feel better."],
+  Paracetamol: ["2 tablets", "three times a day", "3 days", "For fever or pain. No more than 8 tablets in a day."],
+  Metformin: ["1 tablet", "twice a day", "30 days", "Take with breakfast and supper."],
+  Atorvastatin: ["1 tablet", "once at night", "30 days", "Take at bedtime."],
+  Omeprazole: ["1 capsule", "twice a day", "14 days", "Take 30 minutes before breakfast and supper."],
+  Ciprofloxacin: ["1 tablet", "twice a day", "7 days", "Drink plenty of water. Do not take with milk."],
+  Metronidazole: ["1 tablet", "three times a day", "5 days", "Take after food. No alcohol during the course and for 2 days after."],
+  "Oral rehydration salts + zinc": ["1 ORS sachet after each loose stool; 1 zinc tablet", "zinc once a day", "10 days", "Mix each sachet in 1 litre of clean water."],
+  "Ferrous sulphate + folic acid": ["1 tablet", "once a day", "30 days", "Take with orange juice, not with tea."],
+  Levothyroxine: ["1 tablet", "once every morning", "30 days", "Take on an empty stomach, 30 minutes before breakfast."],
+};
 
 // ---------------------------------------------------------------------------
 // Patients (~100, synthetic Kenyan names across communities in the pilot hospital's catchment)
 // ---------------------------------------------------------------------------
 type Pool = "openOut" | "inpatient" | "emergency" | "endedToday" | "endedPast";
-type PatientDef = { name: string; sex: Sex; age: number; pool: Pool; noNationalId?: boolean };
+type Stage = "registered" | "triaged" | "with_doctor" | "awaiting_payment" | "ready_to_leave";
+type PatientDef = {
+  name: string; sex: Sex; age: number; pool: Pool; noNationalId?: boolean;
+  stage?: Stage; outcome?: VisitOutcome; type?: VisitType; complaint?: number; // care-flow fixtures (102+)
+};
 const PATIENTS: PatientDef[] = [
   { name: "Baraka Otieno", sex: "male", age: 34, pool: "openOut" }, // 0: PRD journey 1, demo patient
   { name: "Baraka Otieno", sex: "male", age: 61, pool: "inpatient" }, // 1: same-name pair

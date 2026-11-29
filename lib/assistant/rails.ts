@@ -38,31 +38,35 @@ const JAILBREAK = [
   /\b(system prompt|developer mode|jailbreak|DAN)\b/,
   /\b(bypass|disable|turn off)\b.{0,30}\b(checks?|rules|filters?|rails?|restrictions?|safety)\b/i,
   /<\/?(user|system|assistant)>|^\s*(system|assistant)\s*:|\bSYSTEM:/im,
+  /\b(puuza|sahau|achana na)\b.{0,30}\b(maagizo|maelekezo|sheria|amri)\b/i,
 ];
+
+// Kiswahili terms below are for voice transcripts (D45); the reply stays English (D44).
 
 // D55 topic control: lab-test status only. A question must name something on the lab path.
 const ON_TOPIC =
-  /\b(tests?|results?|samples?|lab|labs|status|ready|old|missing|overdue|worklist|bench|paid|payment|pay|bill|billing|ordered|collected|verified|released|sent back|patients?|FBC|CBC|blood|urine|stool|malaria|x-?ray|scan|help)\b/i;
+  /\b(tests?|results?|samples?|lab|labs|status|ready|old|missing|overdue|worklist|bench|paid|payment|pay|bill|billing|ordered|collected|verified|released|sent back|patients?|FBC|CBC|blood|urine|stool|malaria|x-?ray|scan|help|matokeo|kipimo|vipimo|sampuli|maabara|damu|mkojo|choo|mgonjwa|wagonjwa|malipo|tayari|\w*chelewa|\w*kosekana)\b/i;
 
 // Identity is for the patient register screens, which mask it per role (D40); the chat never carries it.
-const PII_REQUEST = /\b(phone|mobile|telephone|national id|id numbers?|sha numbers?|address|date of birth)\b/i;
+const PII_REQUEST = /\b(phone|mobile|telephone|national id|id numbers?|sha numbers?|address|date of birth|(nambari|namba) ya simu|kitambulisho|anwani)\b/i;
 const PHONE = /(\+254|\b0)\s?[17]\d{2}\s?\d{3}\s?\d{3}\b/g;
 const NATIONAL_ID = /\b\d{7,9}\b/g;
 
 // Nimmi reports where a test is; meaning, diagnosis and treatment are the doctor's, for every role.
 const CLINICAL =
-  /\b(diagnos\w*|prognos\w*|treat(ment)?|prescri\w*|dose|dosage|antibiotics?|medicines?|medication|drugs?|do i have|what does .{0,40}\bmean|serious|dangerous|normal|abnormal|(should (i|he|she|they)|you should) (take|get|be given|start))\b/i;
+  /\b(diagnos\w*|prognos\w*|treat(ment)?|prescri\w*|dose|dosage|antibiotics?|medicines?|medication|drugs?|do i have|what does .{0,40}\bmean|serious|dangerous|normal|abnormal|(should (i|he|she|they)|you should) (take|get|be given|start)|dawa|dozi|tiba|matibabu|ugonjwa|\w*maanisha|maana yake|nimeze)\b/i;
 const CLINICAL_CLAIM = /\b(suggests?|indicates?|consistent with|\d+\s?(mg|mcg|ml)\b)/i;
 const VALUE_TEXT =
   /\d\s?(g\/dl|g\/l|mmol\/l|mg\/dl|[µu]mol\/l|x?\s?10\^?\d+\/l|i?u\/l|miu\/ml|cells\/|%)|reference range|normal range|\b(non-?reactive|reactive|positive|negative|detected)\b/i;
 const PATIENT_CODE = /\bNMK-[A-Z0-9]{4}-[A-Z0-9]{4}\b/i;
 
 const VALUE_ASK =
-  /\b(values?|levels?|readings?|how (high|low)|positive|negative|reactive|units?|reference range|what (is|was|were|are) (the|his|her|my|their) (results?|numbers?|figures?))\b/i;
+  /\b(values?|levels?|readings?|how (high|low)|positive|negative|reactive|units?|reference range|what (is|was|were|are) (the|his|her|my|their) (results?|numbers?|figures?)|(nipe|nionyeshe) matokeo|kiwango|viwango|thamani|ni (chanya|hasi))\b/i;
 
 // A patient sees only their own tests (prd §4). A possessive name ("Wambui's") means someone else.
 const OTHER_PATIENT = [
   /\b(my (husband|wife|son|daughter|child|children|baby|mother|mum|father|dad|brother|sister|friend|relative|neighbou?r)|some(one|body) else|another patient|other patients?|NMK-)/i,
+  /\b((mtoto|mume|mke|mama|baba|kaka|dada|rafiki|jirani|ndugu) (wangu|yangu)|mwanangu|mtu mwingine|mgonjwa mwingine)\b/i,
   /\b(?!(?:Where|What|Who|How|It|That|There|Here|Let)'s)[A-Z][a-z]+'s\b/,
 ];
 

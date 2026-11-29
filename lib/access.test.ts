@@ -6,6 +6,7 @@ const rows = vi.hoisted(() => ({
   patients: [] as { id: string; clerkUserId: string | null }[],
   assignments: [] as { staffUserId: string; patientId: string; endedAt: Date | null }[],
   logs: [] as Record<string, unknown>[],
+  grants: [] as { staffUserId: string; patientId: string; expiresAt: Date | null; revokedAt: Date | null }[],
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({ currentUser: async () => clerk.user }));
@@ -27,6 +28,17 @@ vi.mock("./db", () => ({
       findFirst: async ({ where }: { where: { staffUserId: string; endedAt: null; visit: { patientId: string } } }) =>
         rows.assignments.find(
           (a) => a.staffUserId === where.staffUserId && a.endedAt === null && a.patientId === where.visit.patientId,
+        ) ?? null,
+    },
+    accessGrant: {
+      // The where clause lib/access.ts sends for an active grant: not revoked, and not expired.
+      findFirst: async ({ where }: { where: { staffUserId: string; patientId: string; revokedAt: null; OR: [{ expiresAt: null }, { expiresAt: { gt: Date } }] } }) =>
+        rows.grants.find(
+          (g) =>
+            g.staffUserId === where.staffUserId &&
+            g.patientId === where.patientId &&
+            g.revokedAt === null &&
+            (g.expiresAt === null || g.expiresAt > where.OR[1].expiresAt.gt),
         ) ?? null,
     },
     accessLog: {
@@ -56,6 +68,7 @@ beforeEach(() => {
     { staffUserId: "user_nurse2", patientId: "pat_baraka34", endedAt: new Date("2026-11-28") }, // ended
   ];
   rows.logs = [];
+  rows.grants = [];
 });
 
 describe("requirePatient", () => {
@@ -84,14 +97,14 @@ describe("requirePatient", () => {
     signIn("user_rec", "receptionist");
     const { viewer, rel } = await requirePatient("pat_baraka34", "status");
     expect(viewer.role).toBe("receptionist");
-    expect(rel).toEqual({ self: false, assigned: false });
+    expect(rel).toEqual({ self: false, assigned: false, granted: false });
     expect(rows.logs).toMatchObject([{ action: "view_status", outcome: "allowed", patientId: "pat_baraka34" }]);
   });
 
   it("the assigned doctor sees values; another doctor is denied and logged", async () => {
     signIn("user_drkamau", "doctor");
     const { rel } = await requirePatient("pat_baraka34", "value");
-    expect(rel).toEqual({ self: false, assigned: true });
+    expect(rel).toEqual({ self: false, assigned: true, granted: false });
 
     signIn("user_drother", "doctor");
     await expect(requirePatient("pat_baraka34", "value")).rejects.toBeInstanceOf(AccessDenied);
@@ -181,5 +194,34 @@ describe("requireRole (the role-area layouts)", () => {
     signIn("user_drkamau", "doctor");
     expect((await requireRole("doctor")).userId).toBe("user_drkamau");
     expect(rows.logs).toEqual([]);
+  });
+});
+
+describe("access grants (patient approval)", () => {
+  const hour = 3_600_000;
+  it("a doctor with an active grant sees values on a patient they are not assigned to", async () => {
+    rows.grants = [{ staffUserId: "user_drotieno", patientId: "pat_baraka34", expiresAt: new Date(Date.now() + hour), revokedAt: null }];
+    signIn("user_drotieno", "doctor");
+    await expect(requirePatient("pat_baraka34", "value")).resolves.toMatchObject({ rel: { granted: true, assigned: false } });
+    expect(rows.logs).toMatchObject([{ action: "view_value", outcome: "allowed" }]);
+  });
+
+  it("a revoked grant gives nothing, and the refusal is logged", async () => {
+    rows.grants = [{ staffUserId: "user_drotieno", patientId: "pat_baraka34", expiresAt: null, revokedAt: new Date() }];
+    signIn("user_drotieno", "doctor");
+    await expect(requirePatient("pat_baraka34", "value")).rejects.toBeInstanceOf(AccessDenied);
+    expect(rows.logs).toMatchObject([{ action: "view_value", outcome: "denied" }]);
+  });
+
+  it("an expired grant gives nothing", async () => {
+    rows.grants = [{ staffUserId: "user_drotieno", patientId: "pat_baraka34", expiresAt: new Date(Date.now() - hour), revokedAt: null }];
+    signIn("user_drotieno", "doctor");
+    await expect(requirePatient("pat_baraka34", "clinical")).rejects.toBeInstanceOf(AccessDenied);
+  });
+
+  it("a grant to a receptionist still opens no values (no admin bypass, D27)", async () => {
+    rows.grants = [{ staffUserId: "user_rec", patientId: "pat_baraka34", expiresAt: null, revokedAt: null }];
+    signIn("user_rec", "receptionist");
+    await expect(requirePatient("pat_baraka34", "value")).rejects.toBeInstanceOf(AccessDenied);
   });
 });

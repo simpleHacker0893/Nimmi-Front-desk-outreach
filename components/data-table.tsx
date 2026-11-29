@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import { ButtonLink } from "./button";
 import { ErrorPanel } from "./states";
 
 export type Column = { key: string; header: string; sortable?: boolean };
@@ -11,7 +11,8 @@ export type Row = {
   id: string;
   cells: Record<string, ReactNode>;
   sort?: Record<string, string | number>;
-  action?: { label: string; href: string };
+  /** ariaLabel names the row, e.g. "Open Baraka Otieno": the visible label alone repeats on every row. */
+  action?: { label: string; href: string; ariaLabel?: string };
 };
 
 type Props = {
@@ -100,12 +101,9 @@ export function DataTable({ caption, columns, rows, emptyText, state = "ready" }
                 {hasAction && (
                   <td className="px-4 py-3 text-right align-top max-sm:block max-sm:px-0 max-sm:pt-2 max-sm:text-left">
                     {row.action && (
-                      <Link
-                        href={row.action.href}
-                        className="inline-flex min-h-11 items-center rounded-md border border-line-strong px-4 font-bold hover:bg-accent hover:text-accent-ink"
-                      >
+                      <ButtonLink variant="secondary" size="sm" href={row.action.href} aria-label={row.action.ariaLabel}>
                         {row.action.label}
-                      </Link>
+                      </ButtonLink>
                     )}
                   </td>
                 )}

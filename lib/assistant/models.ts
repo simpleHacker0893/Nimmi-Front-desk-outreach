@@ -5,8 +5,8 @@ export type ModelConfig = { apiKey: string | null; chatModel: string; safetyMode
 export function modelConfig(env: Record<string, string | undefined> = process.env): ModelConfig {
   return {
     apiKey: env.NVIDIA_API_KEY || null,
-    chatModel: env.NIMMI_CHAT_MODEL || "nvidia/nemotron-3-super-120b-a12b",
-    safetyModel: env.NIMMI_SAFETY_MODEL || "nvidia/llama-3.1-nemoguard-8b-content-safety",
+    chatModel: env.NIMMI_CHAT_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    safetyModel: env.NIMMI_SAFETY_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b",
   };
 }
 

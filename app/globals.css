@@ -116,7 +116,8 @@ html { scrollbar-color: var(--line-strong) transparent; }
 
 /* Patient bottom tab bar sits over the page on phones; keep content clear of it. */
 @media (max-width: 767px) {
-  body:has(#tabbar) main { padding-bottom: 5.5rem; }
+  body:has(#tabbar) main { padding-bottom: 9rem; }
+  body:has(#tabbar) [role="group"][aria-label="Ask Nimmi"] { bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
 
 dialog::backdrop { background: rgb(9 42 184 / 0.35); }

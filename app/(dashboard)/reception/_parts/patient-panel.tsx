@@ -1,7 +1,10 @@
 import { Lock, Phone, TriangleAlert } from "lucide-react";
+import { compactDuration } from "@/components/format";
 import { PatientCard } from "@/components/patient-card";
 import { chaseText, missingDetail } from "@/components/result-lines";
-import { StatusBadge } from "@/components/status-badge";
+import { RememberPatient } from "@/components/shell";
+import { StatusBadge, UrgencyPill } from "@/components/status-badge";
+import { byUrgency, urgencyOf } from "@/components/urgency";
 import { StepTracker } from "@/components/step-tracker";
 import { outsideRange, SEND_BACK_LABEL } from "@/components/workflow";
 import type { PatientIdentity, TestCard } from "@/lib/contract";
@@ -9,8 +12,10 @@ import { getPatientTests } from "@/lib/test-data";
 import type { SendBackReason } from "@/lib/tests";
 import { orForbidden } from "@/components/or-forbidden";
 import { CopyButton } from "./copy-button";
+import { RevealPhone } from "./reveal-phone";
+import { TestRow } from "./test-row";
 
-export async function PatientPanel({ patientId }: { patientId: string }) {
+export async function PatientPanel({ patientId, basePath }: { patientId: string; basePath: string }) {
   const { patient, tests } = await orForbidden(getPatientTests(patientId));
   const now = new Date();
   return (
@@ -18,15 +23,17 @@ export async function PatientPanel({ patientId }: { patientId: string }) {
       <div id="patient-name">
         <PatientCard
           as="header"
-          patient={{ ...patient, age: patient.age ?? undefined, sex: patient.sex ?? undefined, phoneLast4: patient.phoneLast4 ?? undefined }}
-          fields={["age", "phone", "nationalId", "sha", "code"]}
+          patient={{ ...patient, phone: undefined, phoneLast4: undefined, age: patient.age ?? undefined, sex: patient.sex ?? undefined }}
+          fields={["age", "nationalId", "sha", "code"]}
         />
       </div>
+      <RevealPhone patientId={patient.id} last4={patient.phoneLast4} />
+      <RememberPatient name={patient.name} href={`${basePath}/patients/${patient.id}`} />
       {tests.length === 0 ? (
         <p className="text-muted">No lab tests for this patient in the last 30 days.</p>
       ) : (
-        <ul className="space-y-4">
-          {tests.map((t) => (
+        <ul className="space-y-2">
+          {[...tests].sort(byUrgency).map((t) => (
             <li key={t.id}>
               <TestBlock test={t} patient={patient} now={now} />
             </li>
@@ -41,14 +48,27 @@ function TestBlock({ test, patient, now }: { test: TestCard; patient: PatientIde
   const { status } = test;
   const chase = chaseText(status, test.requestedBy);
   const reason = test.sentBackReason ? (SEND_BACK_LABEL[test.sentBackReason as SendBackReason] ?? test.sentBackReason) : undefined;
+  const urgency = urgencyOf(status);
   return (
-    <article className="space-y-4 rounded-lg border border-line bg-raised p-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h3 className="text-lg font-bold">{test.testName}</h3>
-        {test.aliases.length > 0 && <span className="text-sm text-muted">also: {test.aliases.join(", ")}</span>}
-        <StatusBadge step={status.step} flag={status.flag} minutesLate={status.minutesLate} />
-        {status.flag === "missing" && <span className="text-sm text-muted">{missingDetail(status, now)}</span>}
-      </div>
+    <TestRow
+      defaultOpen={urgency !== null}
+      summary={
+        <>
+          <span className="font-bold text-ink">{test.testName}</span>
+          <StatusBadge step={status.step} plain />
+          <UrgencyPill urgency={urgency} minutesLate={status.minutesLate} />
+          <span className="text-sm text-muted tabular-nums sm:ml-auto">
+            <span className="sr-only">In this step for </span>
+            {compactDuration(status.minutesInStep)}
+          </span>
+        </>
+      }
+    >
+      {(test.aliases.length > 0 || status.flag === "missing") && (
+        <p className="text-sm text-muted">
+          {test.aliases.length > 0 && `Also called ${test.aliases.join(", ")}.`} {status.flag === "missing" && `Missing: ${missingDetail(status, now)}.`}
+        </p>
+      )}
 
       <StepTracker
         current={status.step}
@@ -67,11 +87,14 @@ function TestBlock({ test, patient, now }: { test: TestCard; patient: PatientIde
         </div>
       </div>
 
-      {status.flag === "missing" && patient.phone && (
-        <p className="flex items-center gap-2 font-bold">
-          <Phone aria-hidden className="size-4 text-missing" />
-          Call the patient: <a href={`tel:${patient.phone}`} className="tabular-nums underline">{patient.phone}</a>
-        </p>
+      {status.flag === "missing" && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="flex items-center gap-2 font-bold">
+            <Phone aria-hidden className="size-4 text-missing" />
+            Call the patient
+          </p>
+          <RevealPhone patientId={patient.id} last4={null} />
+        </div>
       )}
       {status.flag === "old" && chase && (
         <p className="flex items-center gap-2 font-bold">
@@ -81,7 +104,7 @@ function TestBlock({ test, patient, now }: { test: TestCard; patient: PatientIde
       )}
 
       {test.value.state === "shown" && <ResultRow value={test.value} />}
-    </article>
+    </TestRow>
   );
 }
 

@@ -58,7 +58,8 @@ export function formatDuration(minutes: number): string {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-type LineInput = { name: string; left: string };
+/** `left` is null once the test is old: an old test never promises a time. */
+type LineInput = { name: string; left: string | null };
 type StepRule = {
   clock: (t: TestFacts, viewerRole: Role | null) => number | null;
   clockStart: (t: TestFacts) => Date;
@@ -95,13 +96,13 @@ const RULES: Record<TestStep, StepRule> = {
     clock: turnaround,
     clockStart: fromCollection,
     chase: "lab",
-    line: ({ left }) => `Your sample has been taken. The result should be ready in about ${left}.`,
+    line: ({ left }) => `Your sample has been taken.${left ? ` The result should be ready in about ${left}.` : ""}`,
   },
   in_analysis: {
     clock: turnaround,
     clockStart: fromCollection,
     chase: "lab",
-    line: ({ left }) => `Your sample is being tested in the lab. Ready in about ${left}.`,
+    line: ({ left }) => `Your sample is being tested in the lab.${left ? ` Ready in about ${left}.` : ""}`,
   },
   verified: {
     clock: noClock, // transient: verify and release to the doctor happen in one transaction
@@ -131,7 +132,7 @@ const RULES: Record<TestStep, StepRule> = {
 };
 
 const oldSuffix = (chase: Chase) =>
-  `It is taking longer than usual. We are checking with the ${chase === "doctor" ? "doctor" : "lab"}.`;
+  `It's taking longer than usual; we're checking with the ${chase === "doctor" ? "doctor" : "lab"}.`;
 
 /** Inpatient and emergency tests go missing this long after ordering (domain §4). */
 export const MISSING_AFTER_MIN = 24 * 60;
@@ -166,7 +167,8 @@ export function computeStatus(t: TestFacts, testName: string, now: Date, viewerR
   const old = !missing && late > 0;
   const readyAt = missing ? null : expectedReadyAt(t, now);
   const minutesLeft = readyAt ? Math.ceil((readyAt.getTime() - now.getTime()) / MINUTE) : 0;
-  let line = rule.line({ name: testName, left: minutesLeft > 0 ? formatDuration(minutesLeft) : "a few minutes" });
+  const left = old ? null : minutesLeft > 0 ? formatDuration(minutesLeft) : "a few minutes";
+  let line = rule.line({ name: testName, left });
   if (old) line += " " + oldSuffix(rule.chase);
   if (missing) line += " Please see reception about this test.";
   return {
@@ -256,4 +258,15 @@ export function checkMove(i: MoveInput): MoveCheck {
   if (!t.who(i.role, i.rel)) return { ok: false, error: "FORBIDDEN" };
   const error = t.extra?.(i) ?? null;
   return error ? { ok: false, error } : { ok: true };
+}
+
+/**
+ * The lab corrects a verified result while it is with the doctor, before the patient can see it.
+ * Once released to the patient, a correction goes through the doctor instead.
+ */
+export function checkAmend(i: { role: Role | null; step: TestStep; value: string; reason: string }): Exclude<MoveCheck, { error: "CONFIRM_REQUIRED" }> {
+  if (i.role !== "lab_technician") return { ok: false, error: "FORBIDDEN" };
+  if (i.step !== "released_to_doctor") return { ok: false, error: "INVALID_TRANSITION" };
+  if (!i.value.trim() || i.reason.trim().length < 5) return { ok: false, error: "VALIDATION" };
+  return { ok: true };
 }

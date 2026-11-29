@@ -3,6 +3,8 @@
 import { refresh } from "next/cache";
 import { AccessDenied, readViewer } from "@/lib/access";
 import { answer } from "@/lib/assistant/agent";
+import { faqFor } from "@/lib/assistant/faq";
+import { speak, transcribe, voiceConfig, VoiceError } from "@/lib/assistant/voice";
 import type { ActionResult } from "@/lib/contract";
 import * as data from "@/lib/test-data";
 import type { MoveTestInput } from "@/lib/test-data";
@@ -57,6 +59,57 @@ export async function askNimmi(input: { question: string }) {
   return run(async () => ({ ok: true as const, data: await answer(question) }), false);
 }
 
+const voiceFailed = (message: string) => ({ ok: false as const, error: "VALIDATION" as const, message });
+
+// D45: a spoken question is transcribed, then runs the same guarded answer() as a typed one.
+export async function askNimmiVoice(form: FormData) {
+  const audio = form.get("audio");
+  if (!(audio instanceof Blob)) return voiceFailed("No audio was recorded. Try again.");
+  return run(async () => {
+    try {
+      const transcript = (await transcribe(audio, audio.type, voiceConfig())).slice(0, 500);
+      if (!transcript) return voiceFailed("Nimmi didn't hear a question. Try again, or type it.");
+      return { ok: true as const, data: { transcript, ...(await answer(transcript)) } };
+    } catch (error) {
+      if (error instanceof VoiceError) return voiceFailed(error.message);
+      throw error;
+    }
+  }, false);
+}
+
+/** Kiswahili voice (mms-tts-swh) for an answer; null when no endpoint is set, so the browser reads it. */
+export async function speakAnswer(input: { text: string }) {
+  const cfg = voiceConfig();
+  return run(async () => {
+    if (!cfg.ttsUrl) return { ok: true as const, data: null };
+    try {
+      return { ok: true as const, data: await speak(String(input.text ?? ""), cfg) };
+    } catch (error) {
+      if (error instanceof VoiceError) return voiceFailed(error.message);
+      throw error;
+    }
+  }, false);
+}
+
+/** Which speech engines the server has; the panel falls back to the browser for the rest. */
+export async function amendResult(input: { labTestId: string; value: string; unit?: string; reason: string }) {
+  return run(() =>
+    data.amendResult({ labTestId: String(input.labTestId), value: String(input.value ?? ""), unit: str(input.unit), reason: String(input.reason ?? "") }),
+  );
+}
+
+// What the Ask Nimmi panel needs on open: which voice engines are set up, and the viewer's suggested questions.
+export async function assistantSetup() {
+  const { asrUrl, ttsUrl, token } = voiceConfig();
+  const role = (await readViewer())?.role ?? null;
+  return { speechToText: Boolean(asrUrl && token), textToSpeech: Boolean(ttsUrl && token), faq: faqFor(role) };
+}
+
 export async function revealResult(input: { labTestId: string; code: string }) {
   return run(() => data.revealResult({ labTestId: String(input.labTestId), code: String(input.code ?? "") }), false);
+}
+
+// D40: the "Show number to call" button. lib/test-data checks the role and logs the reveal.
+export async function revealPhoneToCall(patientId: string) {
+  return run(async () => ({ ok: true as const, data: await data.revealPhoneToCall(String(patientId)) }), false);
 }

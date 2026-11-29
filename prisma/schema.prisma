@@ -67,6 +67,56 @@ enum AccessAction {
   release_to_patient
   change_step
   issue_result_code
+  view_clinical
+  register_patient
+  record_triage
+  write_report
+  prescribe
+  refer
+  update_referral
+  counsel
+  clear_bill
+  checkout
+  grant_access
+  revoke_access
+}
+
+/// Triage category (CONTEXT.md). Nimmi suggests; the nurse decides.
+enum TriageCategory {
+  emergency
+  priority
+  queue
+}
+
+/// Departments a doctor can refer a visit to. Lab referrals also create lab tests.
+enum Department {
+  lab
+  pharmacy
+  radiology
+  physiotherapy
+  specialist_clinic
+  nutrition
+  counselling
+}
+
+enum ReferralStatus {
+  pending
+  seen
+  done
+}
+
+enum BillStatus {
+  open
+  paid
+  waived
+}
+
+/// How a visit ends at checkout. Shown as "Deceased" in the UI, never "RIP".
+enum VisitOutcome {
+  discharged_home
+  admitted
+  referred_out
+  deceased
 }
 
 enum AccessOutcome {
@@ -77,34 +127,45 @@ enum AccessOutcome {
 
 /// FHIR Patient
 model Patient {
-  id                   String       @id @default(cuid())
+  id                   String        @id @default(cuid())
   name                 String // as registered; FHIR HumanName.text
-  dateOfBirth          DateTime     @db.Date
+  dateOfBirth          DateTime      @db.Date
   sex                  Sex
   phone                String // E.164 (+2547XXXXXXXX / +2541XXXXXXXX); not unique (families share)
-  nationalId           String?      @unique // optional: children, emergencies (D40)
-  shaNumber            String?      @unique
-  patientCode          String       @unique // opaque, random; never derived from identity (D43)
+  nationalId           String?       @unique // optional: children, emergencies (D40)
+  shaNumber            String?       @unique
+  patientCode          String        @unique // opaque, random; never derived from identity (D43)
   patientCodeRevokedAt DateTime?
-  clerkUserId          String?      @unique // the patient's own portal sign-in (D35)
-  createdAt            DateTime     @default(now())
+  clerkUserId          String?       @unique // the patient's own portal sign-in (D35)
+  createdAt            DateTime      @default(now())
   visits               Visit[]
   accessLogs           AccessLog[]
   resultCodes          ResultCode[]
+  accessGrants         AccessGrant[]
 
   @@index([phone])
 }
 
 /// FHIR Encounter
 model Visit {
-  id          String            @id @default(cuid())
-  patientId   String
-  patient     Patient           @relation(fields: [patientId], references: [id])
-  type        VisitType
-  startedAt   DateTime
-  endedAt     DateTime? // drives the outpatient "missing" rule
-  assignments StaffAssignment[]
-  labTests    LabTest[]
+  id                  String            @id @default(cuid())
+  patientId           String
+  patient             Patient           @relation(fields: [patientId], references: [id])
+  type                VisitType
+  startedAt           DateTime
+  endedAt             DateTime? // drives the outpatient "missing" rule; set at checkout
+  outcome             VisitOutcome?
+  checkedOutByUserId  String?
+  billStatus          BillStatus        @default(open)
+  billPaymentMethod   PaymentMethod?
+  billClearedAt       DateTime?
+  billClearedByUserId String?
+  registeredByUserId  String?
+  assignments         StaffAssignment[]
+  labTests            LabTest[]
+  triage              Triage?
+  referrals           Referral[]
+  prescriptions       Prescription[]
 
   @@index([patientId, startedAt])
 }
@@ -155,9 +216,84 @@ model LabTest {
   events            TestEvent[]
   accessLogs        AccessLog[]
   resultCodes       ResultCode[]
+  report            DoctorReport?
 
   @@index([visitId])
   @@index([currentStep, stepEnteredAt])
+}
+
+/// The nurse's triage of a visit (CONTEXT.md). FHIR Observation (vitals) + Encounter.priority.
+model Triage {
+  id           String         @id @default(cuid())
+  visitId      String         @unique
+  visit        Visit          @relation(fields: [visitId], references: [id])
+  complaint    String
+  temperatureC Decimal?
+  systolic     Int?
+  diastolic    Int?
+  pulse        Int?
+  spo2         Int?
+  weightKg     Decimal?
+  suggested    TriageCategory // Nimmi's triage suggestion
+  category     TriageCategory // the nurse's decision
+  nurseUserId  String
+  at           DateTime       @default(now())
+}
+
+/// A doctor's referral of a visit to a department. FHIR ServiceRequest.
+model Referral {
+  id               String         @id @default(cuid())
+  visitId          String
+  visit            Visit          @relation(fields: [visitId], references: [id])
+  department       Department
+  note             String? // clinical: never shown to reception or accounts
+  status           ReferralStatus @default(pending)
+  referredByUserId String
+  updatedByUserId  String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @default(now())
+
+  @@index([visitId])
+  @@index([department, status])
+}
+
+/// The doctor's plain-language report on one result. FHIR DiagnosticReport.conclusion.
+model DoctorReport {
+  id             String   @id @default(cuid())
+  labTestId      String   @unique
+  labTest        LabTest  @relation(fields: [labTestId], references: [id])
+  patientSummary String // released with the result, behind the result code
+  clinicalNote   String // assigned clinicians only
+  doctorUserId   String
+  createdAt      DateTime @default(now())
+}
+
+/// Medication transcribed to the patient. FHIR MedicationRequest (one per line).
+model Prescription {
+  id                 String           @id @default(cuid())
+  visitId            String
+  visit              Visit            @relation(fields: [visitId], references: [id])
+  prescribedByUserId String
+  priceKes           Int // sum of the lines; accounts see this, never the drugs
+  counselledAt       DateTime? // nurse: counselled / first dose given
+  counselledByUserId String?
+  createdAt          DateTime         @default(now())
+  lines              MedicationLine[]
+
+  @@index([visitId])
+}
+
+model MedicationLine {
+  id             String       @id @default(cuid())
+  prescriptionId String
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id])
+  drug           String
+  strength       String
+  dose           String
+  frequency      String
+  duration       String
+  instructions   String // plain English for the patient
+  priceKes       Int
 }
 
 /// Step history. Append-only (DB trigger in the init migration). FHIR Provenance / Task history.
@@ -216,4 +352,22 @@ model PilotRequest {
   phone        String
   email        String?
   createdAt    DateTime @default(now())
+}
+
+/// Access grant (CONTEXT.md): a named staff member may see this patient's clinical record, read-only,
+/// until expiresAt or revokedAt. Granted by the patient or the assigned doctor. No admin bypass (D27).
+model AccessGrant {
+  id              String    @id @default(cuid())
+  patientId       String
+  patient         Patient   @relation(fields: [patientId], references: [id])
+  staffUserId     String // Clerk userId
+  staffRole       Role
+  reason          String
+  grantedByUserId String
+  grantedAt       DateTime  @default(now())
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+
+  @@index([staffUserId, patientId])
+  @@index([patientId])
 }

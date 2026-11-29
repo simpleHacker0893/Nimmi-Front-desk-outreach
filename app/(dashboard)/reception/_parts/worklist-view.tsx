@@ -71,7 +71,7 @@ export function WorklistView({ rows, basePath, loadedAt }: { rows: WorklistRow[]
           },
           // Missing sorts as latest of all (03-ux §4: missing first).
           sort: { late: r.status.flag === "missing" ? Number.MAX_SAFE_INTEGER : (r.status.minutesLate ?? 0) },
-          action: { label: "Open", href: `${basePath}/patients/${r.patient.id}` },
+          action: { label: "Open", href: `${basePath}/patients/${r.patient.id}`, ariaLabel: `Open ${r.patient.name}, ${r.testName}` },
         }))}
       />
     </>

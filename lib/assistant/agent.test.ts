@@ -127,6 +127,21 @@ describe("answer", () => {
     expect((await answer("Where is Zawadi's FBC?")).answer).toBe("I couldn't find a patient called Zawadi.");
   });
 
+  it("answers a Kiswahili voice transcript about a named patient, in English (D44)", async () => {
+    signIn("receptionist");
+    data.searchPatients.mockResolvedValue({ kind: "direct", patientId: "p1" });
+    data.getPatientTests.mockResolvedValue({ patient: patient("p1", "Baraka Otieno"), tests: [card("Full blood count", "In analysis.")] });
+    const r = await answer("Kipimo cha FBC cha Baraka kiko wapi?");
+    expect(data.searchPatients).toHaveBeenCalledWith("Baraka");
+    expect(r.answer).toBe("Baraka Otieno: Full blood count. In analysis.");
+  });
+
+  it("answers a nurse's Kiswahili 'which tests are late' from the worklist", async () => {
+    signIn("nurse");
+    data.getWorklist.mockResolvedValue([{ ...card("Urinalysis", "Old: 40 min late."), patient: patient("p3", "Achieng Ouma") }]);
+    expect((await answer("Vipimo gani vimechelewa?")).answer).toBe("Achieng Ouma: Urinalysis. Old: 40 min late.");
+  });
+
   it("turns an access denial from the data layer into a polite refusal", async () => {
     signIn("nurse");
     data.searchPatients.mockResolvedValue({ kind: "direct", patientId: "p1" });
@@ -150,7 +165,8 @@ describe("answer with NemoGuard and Nemotron (NVIDIA_API_KEY set)", () => {
         const body = JSON.parse(init.body as string);
         if (url.includes("jailbreak-detect")) return Response.json({ jailbreak: v.jailbreak ?? false, score: 0 });
         const prompt: string = body.messages.at(-1).content;
-        if (body.model.includes("content-safety")) {
+        // The safety check is told apart by its Aegis prompt, not the model name (models get retired).
+        if (prompt.startsWith("Task: Check if there is unsafe content")) {
           const hasAnswer = prompt.includes("response: agent:");
           const safe = hasAnswer ? (v.answerSafe ?? true) : (v.userSafe ?? true);
           const verdict = hasAnswer

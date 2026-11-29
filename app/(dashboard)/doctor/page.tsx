@@ -35,7 +35,7 @@ async function NewResultsContent() {
             verified: <span className="tabular-nums">{formatTime(new Date(now - t.status.minutesInStep * 60_000))}</span>,
             abnormal: <Abnormal value={t.value} />,
           },
-          action: { label: "Open", href: `/doctor/patients/${t.patient.id}#${t.id}` },
+          action: { label: "Open", href: `/doctor/patients/${t.patient.id}#${t.id}`, ariaLabel: `Open ${t.patient.name}, ${t.testName}` },
         }))}
         emptyText="No new results. You're up to date."
       />

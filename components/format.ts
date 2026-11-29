@@ -1,4 +1,6 @@
-export { formatDuration } from "@/lib/tests";
+import { formatDuration } from "@/lib/tests";
+
+export { formatDuration };
 
 export function spokenDuration(minutes: number): string {
   const m = Math.max(0, Math.round(minutes));
@@ -18,4 +20,8 @@ export function formatTime(at: Date | string): string {
 
 export function formatKes(amount: number): string {
   return `KES ${amount.toLocaleString("en-KE")}`;
+}
+
+export function compactDuration(minutes: number): string {
+  return formatDuration(minutes).replace(/ min$/, " m");
 }
