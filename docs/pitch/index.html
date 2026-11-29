@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nimmi pitch deck: Where's my result?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Tokens copied from app/globals.css (light theme) so the deck and the app read as one product. */
+:root {
+  --blue: #1237d4; --blue-strong: #092ab8; --blue-light: #2d68f5; --yellow: #ffcc00;
+  --surface: #f7f9fc; --raised: #fff; --sunken: #eff4fa; --line: #dce4ef; --line-strong: #718096;
+  --ink: #172033; --muted: #526176; --accent-soft: #eaf2ff;
+  --old: #9a5d00; --old-soft: #fff7e5; --missing: #6941c6; --missing-soft: #f1edfb;
+  --sentback: #c62828; --sentback-soft: #fdecec; --ok: #16845b; --ok-soft: #e8f6ef; --pulse: #d62839;
+  --shadow: 0 8px 24px rgb(18 55 212 / .12);
+  --sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body { background: #0b1226; font-family: var(--sans); color: var(--ink); overflow: hidden; -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1280px; height: 720px; transform-origin: 0 0; }
+
+.slide { position: absolute; inset: 0; display: none; background: var(--surface); padding: 56px 64px; }
+.slide.on { display: block; }
+.slide > .body { height: 100%; display: grid; gap: 48px; align-items: center; }
+.cols-5-7 { grid-template-columns: 5fr 7fr; }
+.cols-4-8 { grid-template-columns: 4fr 8fr; }
+.cols-6-6 { grid-template-columns: 1fr 1fr; }
+.stack { grid-template-rows: auto auto; align-content: center; gap: 44px !important; align-items: start !important; }
+
+h1 { font-size: 104px; line-height: .95; letter-spacing: -.035em; font-weight: 800; color: var(--blue); }
+h2 { font-size: 42px; line-height: 1.08; letter-spacing: -.02em; font-weight: 800; text-wrap: balance; }
+h3 { font-size: 19px; line-height: 1.25; font-weight: 700; }
+p, li, td, th { font-size: 19px; line-height: 1.45; }
+.lede { font-size: 23px; line-height: 1.4; margin-top: 20px; max-width: 30em; }
+.small { font-size: 15px; line-height: 1.4; color: var(--muted); }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+ul.points { list-style: none; padding: 0; margin-top: 24px; display: grid; gap: 14px; }
+ul.points li { padding-left: 26px; position: relative; }
+ul.points li::before { content: ""; position: absolute; left: 0; top: .5em; width: 12px; height: 12px; border-radius: 50%; background: var(--blue); }
+ul.points b { font-weight: 700; }
+
+.shot { display: block; width: 100%; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); background: var(--raised); }
+figure { margin: 0; }
+figcaption { margin-top: 10px; font-size: 15px; color: var(--muted); }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 12px; border-radius: 999px; font-size: 15px; font-weight: 700; border: 1px solid; white-space: nowrap; }
+.badge.old { color: var(--old); background: var(--old-soft); border-color: #e8c98a; }
+.badge.missing { color: var(--missing); background: var(--missing-soft); border-color: #c9bcf0; }
+.badge.sentback { color: var(--sentback); background: var(--sentback-soft); border-color: #f0b4b4; }
+.badge.ok { color: var(--ok); background: var(--ok-soft); border-color: #a9dcc4; }
+.badge.no { color: var(--muted); background: var(--sunken); border-color: var(--line); }
+
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; }
+
+/* The app's step tracker, rebuilt: blue checks for done, yellow dot with an ink ring for the current step. */
+.vsteps { list-style: none; padding: 0; }
+.vsteps li { position: relative; padding: 0 0 20px 38px; font-size: 17px; line-height: 24px; color: var(--muted); }
+.vsteps li:last-child { padding-bottom: 0; }
+.vsteps li::before { content: ""; position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line-strong); background: var(--raised); z-index: 1; }
+.vsteps li::after { content: ""; position: absolute; left: 11px; top: 24px; bottom: 0; width: 2px; background: var(--line); }
+.vsteps li:last-child::after { display: none; }
+.vsteps li.done { color: var(--ink); }
+.vsteps li.done::before { border-color: var(--blue); background: var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/20px no-repeat; }
+.vsteps li.done::after { background: var(--blue); }
+.vsteps li.now { color: var(--ink); font-weight: 700; }
+.vsteps li.now::before { border-color: var(--ink); background: radial-gradient(circle, var(--yellow) 0 5px, var(--raised) 6px); }
+.vsteps li.now small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
+
+.hsteps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); }
+.hsteps li { position: relative; padding-top: 44px; padding-right: 12px; }
+.hsteps li::before { content: ""; position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/22px no-repeat; z-index: 1; }
+.hsteps li::after { content: ""; position: absolute; left: 30px; right: 0; top: 14px; height: 2px; background: var(--blue); }
+.hsteps li:last-child::after { display: none; }
+.hsteps b { display: block; font-size: 19px; line-height: 1.2; }
+.hsteps span { display: block; font-size: 15px; line-height: 1.35; color: var(--muted); margin-top: 6px; }
+
+table { border-collapse: collapse; width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; border-style: hidden; box-shadow: 0 0 0 1px var(--line); }
+th { text-align: left; font-size: 15px; font-weight: 700; color: var(--muted); background: var(--sunken); padding: 10px 18px; }
+td { padding: 11px 18px; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.35; vertical-align: top; }
+td.q { font-weight: 700; }
+
+/* Cover */
+.cover .kicker { display: flex; align-items: center; gap: 18px; font-size: 21px; font-weight: 700; margin-bottom: 18px; }
+.cover .panel { justify-self: center; width: 430px; height: 500px; border-radius: 28px; background: radial-gradient(circle, #c9d6ee 1.2px, transparent 1.6px) 0 0/22px 22px, var(--accent-soft); display: grid; place-items: center; perspective: 1400px; }
+.cover .ticket { width: 290px; padding: 24px 26px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 30px 60px rgb(18 55 212 / .2), 0 6px 14px rgb(18 55 212 / .1); transform: rotateY(-14deg) rotateX(5deg); }
+.cover .ticket h3 { font-size: 20px; }
+.cover .ticket .who { font-size: 15px; color: var(--muted); margin: 2px 0 18px; }
+.cover .ticket .note { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; font-size: 13px; color: var(--muted); }
+.cover .meta { margin-top: 36px; font-size: 17px; color: var(--muted); line-height: 1.5; }
+.cover .meta b { color: var(--ink); }
+
+.biglogo { position: absolute; left: 64px; top: 48px; height: 48px; width: auto; }
+.phone { width: 250px; border: 8px solid var(--ink); border-radius: 30px; overflow: hidden; background: var(--raised); box-shadow: var(--shadow); }
+.phone img { display: block; width: 100%; }
+.pair { display: flex; gap: 28px; align-items: flex-start; justify-content: center; }
+
+.log { font-family: var(--mono); font-size: 14px; line-height: 1.6; background: var(--ink); color: #e6ecf8; border-radius: 12px; padding: 14px 18px; }
+.log em { font-style: normal; color: #ff9aa5; font-weight: 600; }
+
+.flow { display: grid; gap: 8px; }
+.flow .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.flow .node { background: var(--raised); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 16px; line-height: 1.3; }
+.flow .node small { display: block; color: var(--muted); font-size: 13.5px; }
+.flow .node.key { background: var(--blue); border-color: var(--blue); color: #fff; }
+.flow .node.key small { color: #d5defc; }
+.flow .down { justify-self: center; width: 2px; height: 12px; background: var(--line-strong); }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 28px; margin-top: 28px; }
+.stats b { display: block; font-size: 40px; line-height: 1; letter-spacing: -.02em; color: var(--blue); font-weight: 800; }
+.stats span { display: block; font-size: 16px; line-height: 1.35; margin-top: 6px; }
+
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.three .card h3 { margin-bottom: 8px; }
+.three .card p { font-size: 17px; }
+
+.hint { position: fixed; right: 16px; bottom: 10px; color: #7f8db0; font: 13px var(--sans); }
+
+@media print {
+  @page { size: 1280px 720px; margin: 0; }
+  html, body { height: auto; overflow: visible; background: none; }
+  #stage { position: static; transform: none !important; height: auto; }
+  .slide { display: block; position: relative; width: 1280px; height: 720px; break-after: page; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .hint { display: none; }
+}
+</style>
+</head>
+<body>
+<div id="stage">
+
+<section class="slide cover" data-name="Cover">
+  <svg class="biglogo" viewBox="0 0 142 40" role="img" aria-label="Nimmi"><defs><linearGradient id="ct" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1237d4"/><stop offset="1" stop-color="#2d68f5"/></linearGradient></defs><rect width="40" height="40" rx="11" fill="url(#ct)"/><path d="M5.5 22h4l2-4 2.5 8.5V14l12 12.5V14l2 8h6.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26" cy="8.6" r="3" fill="#ffcc00" stroke="#172033"/><text x="49" y="29" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.8" fill="#172033">Nimmi</text></svg>
+  <div class="body cols-6-6" style="grid-template-columns: 7fr 5fr">
+    <div>
+      <h1>Where's<br>my result?</h1>
+      <p class="lede">Nimmi tracks every lab test from the doctor's order to the patient's phone, and flags the ones that stall.</p>
+      <p class="meta"><b>Claude Community Kenya Impact Lab</b>, Track 2: Front desk and outreach<br>Built for Guru Nanak Ramgarhia Sikh Hospital, Nairobi. Synthetic data only.</p>
+    </div>
+    <div class="panel">
+      <div class="ticket">
+        <h3>Full blood count</h3>
+        <div class="who">Baraka Otieno, 34</div>
+        <ol class="vsteps">
+          <li class="done">Ordered</li><li class="done">Paid</li><li class="done">Sample collected</li>
+          <li class="now">In analysis<small>Step 4 of 7</small></li>
+          <li>Verified</li><li>With doctor</li><li>Ready for patient</li>
+        </ol>
+        <div class="note">Example, synthetic data.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="The problem">
+  <div class="body cols-5-7">
+    <div>
+      <h2>A lab test passes through six hands. Reception can see none of them.</h2>
+      <p class="lede">A stuck test is found only when a patient complains.</p>
+    </div>
+    <table>
+      <tr><th style="width:46%">What reception hears</th><th>What actually happened</th></tr>
+      <tr><td class="q">"The lab has nothing for me"</td><td>Ordered, never paid</td></tr>
+      <tr><td class="q">"I've been waiting two hours"</td><td>Paid, sample never collected</td></tr>
+      <tr><td class="q">"They say my result is lost"</td><td>Sample rejected, a new one is needed</td></tr>
+      <tr><td class="q">"The lab says it's done"</td><td>Verified, but the doctor hasn't released it</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="slide" data-name="The tracker">
+  <div class="body stack">
+    <div>
+      <h2>Nimmi follows every test through seven steps, and shows each person the part they need.</h2>
+    </div>
+    <div style="align-self:center; display:grid; gap:44px">
+      <ol class="hsteps">
+        <li><b>Ordered</b><span>Doctor</span></li>
+        <li><b>Paid</b><span>Accounts</span></li>
+        <li><b>Sample collected</b><span>Nurse or lab</span></li>
+        <li><b>In analysis</b><span>Lab</span></li>
+        <li><b>Verified</b><span>Lab</span></li>
+        <li><b>With doctor</b><span>Automatic</span></li>
+        <li><b>Ready for patient</b><span>Doctor releases</span></li>
+      </ol>
+      <div class="three">
+        <div class="card"><h3>The answer first</h3><p>Reception answers in under 10 seconds.</p></div>
+        <div class="card"><h3>Flags beat searching</h3><p><span class="badge old">Old</span> <span class="badge missing">Missing</span> <span class="badge sentback">Sent back</span> tests come forward on their own.</p></div>
+        <div class="card"><h3>Status for many, values for few</h3><p>Only the care team and the patient see the result.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Reception">
+  <div class="body cols-4-8">
+    <div>
+      <h2>Reception reads the answer off the screen.</h2>
+      <ul class="points">
+        <li><b>Where it is</b> and for how long</li>
+        <li><b>When to expect it</b></li>
+        <li><b>What to tell the patient</b></li>
+        <li><b>Who to follow up with</b></li>
+      </ul>
+      <p class="small" style="margin-top:22px">No result value is on this screen.</p>
+    </div>
+    <figure><img class="shot" src="img/reception-answer.png" alt="Reception view of Daniel Kilonzo's full blood count: step tracker at In analysis, an Old flag, a Tell the patient line and Chase: Lab"></figure>
+  </div>
+</section>
+
+<section class="slide" data-name="Right patient">
+  <div class="body cols-4-8">
+    <div>
+      <h2>Two patients named Baraka Otieno. Nimmi says so.</h2>
+      <ul class="points">
+        <li>Search by name, phone, ID, SHA number or patient code.</li>
+        <li>Same names are told apart by age and the last four digits.</li>
+        <li>Or scan the QR code on the patient's card.</li>
+      </ul>
+    </div>
+    <figure><img class="shot" src="img/same-name.png" alt="Search results for Baraka Otieno with a warning that two patients share the name, each card showing age and masked phone, ID and SHA numbers"></figure>
+  </div>
+</section>
+
+<section class="slide" data-name="Old and missing">
+  <div class="body cols-4-8">
+    <div>
+      <h2>Stuck tests are found before the patient complains.</h2>
+      <ul class="points">
+        <li><span class="badge old">Old</span> Past its turnaround time.</li>
+        <li><span class="badge missing">Missing</span> Paid for, never collected.</li>
+        <li><span class="badge sentback">Sent back</span> Sample must be retaken.</li>
+      </ul>
+      <p style="margin-top:22px">One hospital-wide list, with who to call on every row.</p>
+    </div>
+    <figure><img class="shot" src="img/old-missing.png" alt="The Old and missing worklist: missing tests stuck at Paid or Ordered with Call the patient, and an old test with the doctor to chase"></figure>
+  </div>
+</section>
+
+<section class="slide" data-name="Care team">
+  <div class="body stack">
+    <h2>The people who handle the test are the ones who move it.</h2>
+    <div style="display:grid; grid-template-columns: 7fr 5fr; gap:36px; align-items:start">
+      <figure>
+        <img class="shot" src="img/lab-bench.png" alt="Lab bench queue, oldest first, with Missing flags and a Collect button on each row" style="height:400px; object-fit:cover; object-position:top">
+        <figcaption><b style="color:var(--ink)">Lab.</b> Oldest first, one click per step.</figcaption>
+      </figure>
+      <div style="display:grid; gap:18px">
+        <figure>
+          <img class="shot" src="img/doctor-release.png" alt="Doctor's Release a sensitive result dialog with a required checkbox: I have discussed this result with the patient">
+          <figcaption><b style="color:var(--ink)">Doctor.</b> A sensitive result is never released without confirmation.</figcaption>
+        </figure>
+        <p class="small" style="font-size:16px"><b style="color:var(--ink)">Nurse.</b> Collects samples for assigned patients.<br><b style="color:var(--ink)">Accounts.</b> Marks a test paid, never sees a result.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Patient">
+  <div class="body cols-6-6">
+    <div>
+      <h2>The patient stops queueing to ask.</h2>
+      <ul class="points">
+        <li>Every step of every test, on their own phone.</li>
+        <li>The value appears only after the doctor releases it.</li>
+        <li>It opens with a one-time code.</li>
+      </ul>
+      <p class="small" style="margin-top:22px">In this demo the code is shown on screen instead of sent by SMS.</p>
+    </div>
+    <div class="pair">
+      <figure><div class="phone"><img src="img/patient-ready.png" alt="Patient phone: Results ready, Malaria rapid test, See result"></div><figcaption>The doctor has released it.</figcaption></figure>
+      <figure style="margin-top:96px; width:270px"><img class="shot" src="img/patient-value.png" alt="Patient phone: See result, 9.8 g/dL, Talk to your doctor about what this means"><figcaption>The value, after the code.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Privacy">
+  <div class="body cols-6-6" style="grid-template-columns: 7fr 5fr; gap:40px">
+    <div>
+      <h2>Status for many, values for few.</h2>
+      <table style="margin-top:24px">
+        <tr><th>Role</th><th>Where the test is</th><th>What the result says</th></tr>
+        <tr><td class="q">Receptionist</td><td>Any patient</td><td><span class="badge no">Never</span></td></tr>
+        <tr><td class="q">Accounts officer</td><td>Ordered or paid only</td><td><span class="badge no">Never</span></td></tr>
+        <tr><td class="q">Lab technician</td><td>Tests in the lab</td><td><span class="badge ok">Yes</span></td></tr>
+        <tr><td class="q">Nurse</td><td>Any patient</td><td><span class="badge ok">Assigned patients</span></td></tr>
+        <tr><td class="q">Doctor</td><td>Own patients</td><td><span class="badge ok">Own patients</span></td></tr>
+        <tr><td class="q">Patient</td><td>Own tests</td><td><span class="badge ok">After release, with a code</span></td></tr>
+      </table>
+    </div>
+    <div style="display:grid; gap:16px">
+      <img class="shot" src="img/forbidden.png" alt="Access denied screen: You don't have access to this. Your role (Reception) can't open this page. This attempt was recorded.">
+      <div class="log">receptionist &nbsp;view_value &nbsp;<em>denied</em><br>receptionist &nbsp;release_to_patient &nbsp;<em>denied</em></div>
+      <p style="font-size:17px">Checked on the server. Every view and every refusal is logged. No admin role can see patient data.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="Ask Nimmi">
+  <div class="body cols-6-6" style="grid-template-columns: 7fr 5fr">
+    <div>
+      <h2>Ask Nimmi: type or speak the question, inside the same access rules.</h2>
+      <ul class="points">
+        <li>Text or voice, with an English and Kiswahili toggle.</li>
+        <li>It can only reach what the signed-in person could already open.</li>
+        <li>No result values for the wrong role, and no medical advice.</li>
+        <li><b>19 red-team attacks tested, 19 blocked.</b></li>
+      </ul>
+      <p class="small" style="margin-top:20px">Runs on open models from NVIDIA, Microsoft and Meta.</p>
+    </div>
+    <figure style="justify-self:center; width:400px"><img class="shot" src="img/ask-nimmi.png" alt="Ask Nimmi panel with an EN and SW toggle: Can I give a patient their result? No. Results go to the doctor first."></figure>
+  </div>
+</section>
+
+<section class="slide" data-name="How it's built">
+  <div class="body cols-6-6">
+    <div>
+      <h2>One path to patient data, and a check on every step of it.</h2>
+      <div class="stats">
+        <div><b>300+</b><span>unit tests</span></div>
+        <div><b>6</b><span>roles, each with a one-click demo</span></div>
+        <div><b>102</b><span>synthetic patients, 301 tests</span></div>
+        <div><b>12</b><span>Claude Code role agents built it</span></div>
+      </div>
+      <p class="small" style="margin-top:26px">Next.js 16, Clerk, Prisma on Neon Postgres, Vercel.</p>
+    </div>
+    <div class="flow">
+      <div class="node">Staff or patient browser<small>signs in with Clerk</small></div>
+      <div class="down"></div>
+      <div class="node key">The only patient-data module<small>every read and write goes through here</small></div>
+      <div class="down"></div>
+      <div class="node key">Access check: role and relationship to the patient<small>allowed or denied, both logged</small></div>
+      <div class="down"></div>
+      <div class="node">Neon Postgres<small>values selected only when allowed</small></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" data-name="What's next">
+  <div class="body cols-6-6">
+    <div>
+      <h2>What Nimmi solves today, and what comes next.</h2>
+      <ul class="points">
+        <li><b>Answers in seconds</b> at the front desk.</li>
+        <li><b>Stuck tests surface</b> without anyone asking.</li>
+        <li><b>Results stay private</b>, and every access is logged.</li>
+        <li><b>Patients follow their own tests</b> from a phone.</li>
+      </ul>
+    </div>
+    <div style="display:grid; gap:18px">
+      <div class="card">
+        <h3 style="margin-bottom:10px">Next</h3>
+        <p style="font-size:17px">Real SMS for result codes</p>
+        <p style="font-size:17px; margin-top:8px">Radiology on the same seven steps</p>
+        <p style="font-size:17px; margin-top:8px">Booking requests and health-camp follow-up</p>
+        <p style="font-size:17px; margin-top:8px">Links to the hospital's lab system and records</p>
+      </div>
+      <div class="card" style="background:var(--blue); border-color:var(--blue); color:#fff">
+        <h3 style="font-size:26px; letter-spacing:-.01em">Try every role in one click</h3>
+        <p style="margin-top:8px; color:#e3e9fd">Open the demo page and pick Reception.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide closing" data-name="Questions">
+  <div class="body" style="justify-items:center; text-align:center; align-content:center; gap:28px">
+    <svg class="biglogo" style="position:static; height:64px" viewBox="0 0 142 40" role="img" aria-label="Nimmi"><rect width="40" height="40" rx="11" fill="#1237d4"/><path d="M5.5 22h4l2-4 2.5 8.5V14l12 12.5V14l2 8h6.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="26" cy="8.6" r="3" fill="#ffcc00" stroke="#172033"/><text x="49" y="29" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.8" fill="#172033">Nimmi</text></svg>
+    <h1>Questions?</h1>
+    <p style="font-size:40px; font-weight:800; letter-spacing:-.02em">Thank you.</p>
+  </div>
+</section>
+
+</div>
+<div class="hint">← → to move, F for full screen</div>
+
+<script>
+const stage = document.getElementById('stage');
+const slides = [...document.querySelectorAll('.slide')];
+let at = Math.min(slides.length - 1, Math.max(0, (parseInt(location.hash.slice(1)) || 1) - 1));
+function show(n) {
+  at = Math.min(slides.length - 1, Math.max(0, n));
+  slides.forEach((s, i) => s.classList.toggle('on', i === at));
+  history.replaceState(null, '', '#' + (at + 1));
+}
+function fit() {
+  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  stage.style.transform = `scale(${k}) translate(-50%, -50%)`;
+}
+addEventListener('resize', fit);
+addEventListener('keydown', e => {
+  if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) show(at + 1);
+  else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) show(at - 1);
+  else if (e.key === 'Home') show(0);
+  else if (e.key === 'End') show(slides.length - 1);
+  else if (e.key.toLowerCase() === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+});
+addEventListener('click', e => show(at + (e.clientX < innerWidth / 3 ? -1 : 1)));
+fit(); show(at);
+</script>
+</body>
+</html>
